@@ -384,10 +384,32 @@ function triggerAchievement(
 // Each delta gets a random id, and the echo waiter is registered before the
 // send, so the _serialized wrapper below can hold the handler's promise (and
 // the next state-changing handler) until the listener has applied it.
+// Update counters sent but not yet echoed.  state.last_seq only moves on the
+// echo, so a handler that sends two updates before its echoes would
+// otherwise number both the same.
+var _seqsInFlight = new Set<number>();
+
+function _nextSeq(): number {
+  return Math.max(getState()?.last_seq || 0, ..._seqsInFlight) + 1;
+}
+
 function _persistDelta(delta: Delta): void {
   if (typeof webxdc !== 'undefined' && webxdc) {
     if (!delta.id) delta.id = _newDeltaId();
+    var seq: number | undefined;
+    if (delta.seq === undefined) {
+      seq = _nextSeq();
+      delta.seq = seq;
+      _seqsInFlight.add(seq);
+    }
     var echoed = expectEcho(delta.id);
+    if (seq !== undefined) {
+      var sent = seq;
+      var settle = function (): void {
+        _seqsInFlight.delete(sent);
+      };
+      echoed.then(settle, settle);
+    }
     if (_echoesOfCurrentCall) _echoesOfCurrentCall.push(echoed);
     webxdc.sendUpdate({ payload: delta }, '');
   }
@@ -685,12 +707,17 @@ export function importSave(): Promise<{ result: ImportSaveResult }> {
         // Promise.
         var sent = wx.sendUpdate(
           {
-            payload: _mkDelta(state.addr, 'importSave', [], {
-              state: snapshot,
-              // Mirror game_values at the top level so the peer aggregator
-              // refreshes this player's leaderboard row from the imported save.
-              game_values: snapshot.game_values,
-            }),
+            // Sent directly, not through _persistDelta (see below), so
+            // number it here.
+            payload: Object.assign(
+              _mkDelta(state.addr, 'importSave', [], {
+                state: snapshot,
+                // Mirror game_values at the top level so the peer aggregator
+                // refreshes this player's leaderboard row from the imported save.
+                game_values: snapshot.game_values,
+              }),
+              { seq: _nextSeq() }
+            ),
             info: _t('save imported chat info', name),
           },
           ''
