@@ -2,7 +2,8 @@ import { cpSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildXDC } from '@webxdc/vite-plugins';
-import { build, defineConfig, transformWithEsbuild } from 'vite';
+import { transform as esbuildTransform } from 'esbuild';
+import { build, defineConfig } from 'vite';
 import { viteStaticCopy } from 'vite-plugin-static-copy';
 
 // Vendor libs are bundled into esm-bundle.js via Rollup's `output.banner`,
@@ -92,8 +93,8 @@ function swapInCasualAssets() {
   };
 }
 
-// vite-plugin-static-copy `transform` callback: minify CSS via Vite's
-// re-exported esbuild.  Each of dd.css / Render.css / Statusbar.css /
+// vite-plugin-static-copy `transform` callback: minify CSS with esbuild
+// (a direct devDependency, also used by `build.minify` below).  Each of dd.css / Render.css / Statusbar.css /
 // MainMenu.css is rewritten in place; the four files stay separate so
 // the existing `<link>` cascade order in index.html keeps working
 // without index.html or scripts/esm-entry.ts changes.  Bundling the
@@ -101,10 +102,7 @@ function swapInCasualAssets() {
 // per-file overhead but force an index.html rewrite — out of scope.
 async function minifyCssTransform(src) {
   const text = typeof src === 'string' ? src : src.toString('utf-8');
-  const result = await transformWithEsbuild(text, 'inline.css', {
-    loader: 'css',
-    minify: true,
-  });
+  const result = await esbuildTransform(text, { loader: 'css', minify: true });
   return result.code;
 }
 

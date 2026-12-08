@@ -30,6 +30,9 @@ importers:
       '@webxdc/vite-plugins':
         specifier: github:experintellia/vite-plugins#ae3978e30fa35569083bfc16dac3746209eeeb96
         version: https://codeload.github.com/experintellia/vite-plugins/tar.gz/ae3978e30fa35569083bfc16dac3746209eeeb96(terser@5.46.2)(vite@8.0.10(@types/node@22.19.17)(esbuild@0.27.7)(terser@5.46.2)(yaml@2.8.3))
+      esbuild:
+        specifier: ^0.27.7
+        version: 0.27.7
       lefthook:
         specifier: ^2.1.6
         version: 2.1.6
