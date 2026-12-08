@@ -1009,6 +1009,10 @@
     null,
     "%s hat einen importierten Spielstand geladen."
   ],
+  "sync two devices warning": [
+    null,
+    "Dieses Spiel wurde gleichzeitig auf zwei Geräten gespielt. Fortschritt von einem der beiden kann fehlen."
+  ],
   "save import error malformed": [
     null,
     "Diese Datei ist kein gültiger Data-Dealer-Spielstand."
