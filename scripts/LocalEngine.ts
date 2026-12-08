@@ -2910,7 +2910,11 @@ function _handleKarmaIncident(gv: GameValues, ruleset: Ruleset): KarmaIncident |
  * db_queue entry for integrateCollected.
  *
  * nodes_collect[i].result schema (written by chargePerp, Thread S PR #72):
- *   { amount: number } — varied collect_amount from _getVariatedAmount.
+ *   { amount, tokens_map?, last_upgrade_data? } — amount is the varied
+ *   collect_amount (contacts/projects), the client income (_clientIncome) or
+ *   the token-upgrade increment (TokenPerps).  tokens_map (contacts/projects)
+ *   is fixed at charge start; last_upgrade_data (TokenPerps) is rebuilt by the
+ *   chargePerp reducer.
  *
  * Error codes match dd_app:
  *   1 — path not in nodes_collect (not ready / hasn't charged)
