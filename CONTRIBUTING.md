@@ -61,7 +61,7 @@ match (`tests/toolchain.test.js` checks this) and re-render the baselines.
 ## CI
 
 `.github/workflows/test.yml` runs on pull requests and on pushes to `master`:
-Biome, typecheck and unit tests with coverage in one job; both `.xdc` builds
+Biome, typecheck, unit tests with coverage; both `.xdc` builds
 plus `tests/build/build.test.js` against them (with a 1.9 MB ceiling on
 `scripts/esm-bundle.js` and a PR comment linking the artifacts); and the
 Playwright suite against the HQ `.xdc`, in the Playwright image. Pushing a `v*` tag also attaches both
