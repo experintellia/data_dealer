@@ -1,5 +1,4 @@
 import ruleset from '../../data/ruleset_base.json';
-// @ts-nocheck — test helper, plain JS like the other tests/ helpers
 /**
  * Seeded random-session driver for wire-format / replay tests.
  *

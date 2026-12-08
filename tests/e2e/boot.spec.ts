@@ -15,8 +15,15 @@ test('boot: loader disappears and game container is visible', async ({ page }) =
   const jsErrors: string[] = [];
   page.on('console', (msg) => {
     // Collect JS error messages so we can fail with a useful diagnostic.
-    // Ignore favicon 404s — those are harmless and expected in dev.
-    if (msg.type() === 'error' && !msg.text().includes('favicon')) {
+    // Ignore favicon 404s, and avatar 404s: the webxdc avatar API answers
+    // 404 for a contact without a picture (scripts/webxdc-avatars.ts), and
+    // the simulator's players have none.  The dev server hid these behind
+    // its index.html fallback; the .xdc server returns real 404s.
+    if (
+      msg.type() === 'error' &&
+      !msg.text().includes('favicon') &&
+      !msg.location().url.includes('/__webxdc__/avatar/')
+    ) {
       jsErrors.push(msg.text());
     }
   });

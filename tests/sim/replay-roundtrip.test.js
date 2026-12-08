@@ -1,4 +1,3 @@
-// @ts-nocheck — plain-JS test like the rest of tests/
 /**
  * Wire-format and replay properties, checked over seeded random sessions.
  *
