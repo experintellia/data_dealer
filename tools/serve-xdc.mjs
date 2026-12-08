@@ -6,9 +6,9 @@
 //
 // Usage: node tools/serve-xdc.mjs data-dealer-hq.xdc [port]
 
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, normalize } from 'node:path';
+import { dirname, join, normalize, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inflateRawSync } from 'node:zlib';
 import { preview } from 'vite';
@@ -41,7 +41,7 @@ export function unzip(zip, outDir) {
     p += 46 + nameLen + extraLen + commentLen;
 
     const target = normalize(join(outDir, name));
-    if (!target.startsWith(outDir)) throw new Error(`entry escapes the archive: ${name}`);
+    if (!target.startsWith(outDir + sep)) throw new Error(`entry escapes the archive: ${name}`);
     if (name.endsWith('/')) {
       mkdirSync(target, { recursive: true });
       continue;
@@ -64,10 +64,16 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     process.exit(2);
   }
   const outDir = mkdtempSync(join(tmpdir(), 'xdc-'));
+  const cleanUp = () => rmSync(outDir, { recursive: true, force: true });
+  process.on('exit', cleanUp);
+  for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => process.exit(0));
   unzip(readFileSync(xdc), outDir);
   const server = await preview({
     root,
     configFile: join(root, 'vite.config.js'),
+    // 'mpa': a file missing from the .xdc must 404, not fall back to
+    // index.html with a 200 as the default 'spa' does.
+    appType: 'mpa',
     build: { outDir },
     preview: { port: Number(port), strictPort: true },
   });
