@@ -630,3 +630,42 @@ describe('getRanking with multi-peer state', () => {
     expect(result.user_rank).toBe(0);
   });
 });
+
+describe('state.peers — score and name are ordered separately', () => {
+  const name = (seq, n) => ({
+    kind: 'delta',
+    addr: 'alice@test',
+    op: 'setDisplayName',
+    args: [n],
+    result: {},
+    ts: 1000 + seq,
+    seq: seq,
+  });
+  const score = (seq, cash) => ({
+    ...mkDelta('alice@test', 'chargePerp', { cash_value: cash }, 1000 + seq),
+    seq,
+  });
+
+  it('keeps the score of older updates when a newer update without one arrived first', () => {
+    const s = replay('bob@test', [name(3, 'Al'), score(1, 10), score(2, 20)]);
+    expect(s.peers['alice@test']).toMatchObject({
+      cash: 20,
+      display_name: 'Al',
+      last_seen_serial: 3,
+    });
+  });
+
+  it('keeps the newer name when an older rename arrives late', () => {
+    const s = replay('bob@test', [name(1, 'Old'), score(3, 30), name(2, 'New'), name(1, 'Old')]);
+    expect(s.peers['alice@test']).toMatchObject({
+      cash: 30,
+      display_name: 'New',
+      last_seen_serial: 3,
+    });
+  });
+
+  it('still drops an older score', () => {
+    const s = replay('bob@test', [score(5, 50), score(4, 40)]);
+    expect(s.peers['alice@test'].cash).toBe(50);
+  });
+});
