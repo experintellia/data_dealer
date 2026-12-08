@@ -97,6 +97,12 @@ export interface PeerEntry {
   display_name?: string;
   last_seen_ts?: number;
   last_seen_serial?: number | null;
+  /** seq / ts of the update the score fields came from (seq'd updates only). */
+  score_serial?: number;
+  score_ts?: number;
+  /** seq / ts of the setDisplayName the name came from (seq'd updates only). */
+  name_serial?: number;
+  name_ts?: number;
 }
 
 /**
@@ -971,6 +977,30 @@ reducers.importSave = function importSaveReducer(state, delta) {
 // only fires when a stale delta arrives out-of-band (e.g. a re-delivered echo
 // with an old timestamp, or a hypothetical multi-device race).  It makes the
 // aggregator timestamp-LWW rather than insertion-order-LWW.
+// Whether `delta` is older than the update a leaderboard row part came from
+// (prevSeq / prevTs: that update's seq and ts; absent means none yet).
+function _isStalePeerUpdate(delta: Delta, prevSeq: unknown, prevTs: unknown): boolean {
+  var ts = typeof prevTs === 'number' ? prevTs : Number.NEGATIVE_INFINITY;
+  if (typeof delta.seq === 'number' && typeof prevSeq === 'number') {
+    if (delta.seq < prevSeq) return true;
+    return delta.seq === prevSeq && typeof delta.ts === 'number' && delta.ts < ts;
+  }
+  return typeof delta.ts === 'number' && delta.ts < ts;
+}
+
+// Records which update a row part (score or name) came from.  Only updates
+// with a seq get the stamps, so rows built from older history look as before.
+function _stampPeerPart(
+  peer: PeerEntry,
+  delta: Delta,
+  serialKey: 'score_serial' | 'name_serial',
+  tsKey: 'score_ts' | 'name_ts'
+): void {
+  if (typeof delta.seq !== 'number') return;
+  peer[serialKey] = delta.seq;
+  if (typeof delta.ts === 'number') peer[tsKey] = delta.ts;
+}
+
 function _applyPeerDelta(state: LocalState, delta: Delta): LocalState {
   var addr = delta.addr;
   // '__proto__' would replace newPeers' prototype below instead of adding a row
@@ -985,38 +1015,52 @@ function _applyPeerDelta(state: LocalState, delta: Delta): LocalState {
   // the sender's wall clock, and one far-future ts would freeze the row.
   // A tie (the same seq from two of the player's devices) goes to the later
   // ts.  Older history without seq falls back to ts alone.
-  var prevSeq = typeof existing.last_seen_serial === 'number' ? existing.last_seen_serial : null;
-  var prevTs =
-    typeof existing.last_seen_ts === 'number' ? existing.last_seen_ts : Number.NEGATIVE_INFINITY;
-  if (typeof delta.seq === 'number' && prevSeq !== null) {
-    if (delta.seq < prevSeq) return state;
-    if (delta.seq === prevSeq && typeof delta.ts === 'number' && delta.ts < prevTs) return state;
-  } else if (typeof delta.ts === 'number' && delta.ts < prevTs) {
-    return state;
-  }
+  //
+  // The score and the name are ordered separately: most updates carry no
+  // game_values (setDisplayName, markTokenSeen, setPerpCoordinates…), and if
+  // the newest update overall were such a one, arriving first, the older
+  // ones carrying the score would be dropped and the row would show no
+  // score at all.  So each part keeps the stamp of the update it came from.
+  var gv = delta.result && delta.result.game_values;
+  var dname = delta.op === 'setDisplayName' ? (delta.args || [])[0] : undefined;
+  var hasName = typeof dname === 'string' && dname.length > 0;
+  var newest = !_isStalePeerUpdate(delta, existing.last_seen_serial, existing.last_seen_ts);
+  // Until a row has seen a seq'd update for a part, that part is ordered
+  // like the whole row was before: by last_seen (older history has no seq).
+  var seqRow = typeof existing.last_seen_serial === 'number';
+  var newScore =
+    !!gv &&
+    (typeof delta.seq === 'number' && (seqRow || existing.score_serial !== undefined)
+      ? !_isStalePeerUpdate(delta, existing.score_serial, existing.score_ts)
+      : newest);
+  var newName =
+    hasName &&
+    (typeof delta.seq === 'number' && (seqRow || existing.name_serial !== undefined)
+      ? !_isStalePeerUpdate(delta, existing.name_serial, existing.name_ts)
+      : newest);
+  if (!newScore && !newName && !newest) return state;
 
   var peer: PeerEntry = Object.assign({}, existing);
 
-  var gv = delta.result && delta.result.game_values;
-  if (gv) {
+  if (newScore && gv) {
     if (typeof gv.cash_value === 'number') peer.cash = gv.cash_value;
     if (typeof gv.profiles_value === 'number') peer.profiles = gv.profiles_value;
     if (typeof gv.xp_value === 'number') peer.xp = gv.xp_value;
     if (typeof gv.xp_level === 'number') peer.level = gv.xp_level;
     if (typeof gv.cash_spent === 'number') peer.spent = gv.cash_spent;
+    _stampPeerPart(peer, delta, 'score_serial', 'score_ts');
   }
 
-  if (delta.op === 'setDisplayName') {
-    var args = delta.args || [];
-    var dname = args[0];
-    if (typeof dname === 'string' && dname.length > 0) {
-      peer.display_name = dname;
-    }
+  if (newName) {
+    peer.display_name = dname as string;
+    _stampPeerPart(peer, delta, 'name_serial', 'name_ts');
   }
 
-  if (typeof delta.ts === 'number') peer.last_seen_ts = delta.ts;
-  if (typeof delta.seq === 'number') peer.last_seen_serial = delta.seq;
-  else if (!('last_seen_serial' in peer)) peer.last_seen_serial = null;
+  if (newest) {
+    if (typeof delta.ts === 'number') peer.last_seen_ts = delta.ts;
+    if (typeof delta.seq === 'number') peer.last_seen_serial = delta.seq;
+    else if (!('last_seen_serial' in peer)) peer.last_seen_serial = null;
+  }
 
   var newPeers = Object.assign({}, peers);
   newPeers[addr] = peer;
