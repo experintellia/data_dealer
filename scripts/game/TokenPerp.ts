@@ -16,7 +16,7 @@ import { toKSNum } from '../dd-helpers.js';
 import { type GameNodeConfig, getByGestalt } from './GameNode.js';
 import { GamePerp, type RenderNodeLike, type RenderPopupLike } from './GamePerp.js';
 import type { GameRoot } from './GameRoot.js';
-import { ProfileSet } from './ProfileSet.js';
+import { ProfileSet, dropProfileSet } from './ProfileSet.js';
 import { buildTokenPopupVM } from './tokenPopupView.js';
 
 interface DecoratorAmountLike {
@@ -233,6 +233,7 @@ export class TokenPerp extends GamePerp {
       contained_tokens?: ConstructorParameters<typeof ProfileSet>[1];
       last_upgrade_values?: ConstructorParameters<typeof ProfileSet>[0]['lastUpgradeValues'];
     };
+    dropProfileSet(dataRec.ProfileSet);
     dataRec.ProfileSet = new ProfileSet(
       {
         lockNotInDB: true,

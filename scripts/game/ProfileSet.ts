@@ -246,3 +246,10 @@ export class ProfileSet extends GameNode {
     }
   }
 }
+
+/** Unregister a perp's previous popup ProfileSet before the perp builds a
+ *  new one.  Each ProfileSet is a GameNode, so without this every popup
+ *  open left one more node in the registry for the rest of the session. */
+export function dropProfileSet(old: unknown): void {
+  if (old instanceof ProfileSet) old.remove();
+}

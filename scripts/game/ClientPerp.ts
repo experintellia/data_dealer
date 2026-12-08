@@ -17,7 +17,7 @@ import {
   type RenderNodeLike,
   type RenderPopupLike,
 } from './GamePerp.js';
-import { ProfileSet } from './ProfileSet.js';
+import { ProfileSet, dropProfileSet } from './ProfileSet.js';
 import { buildClientPopupVM } from './clientView.js';
 
 interface DecoratorReadyLike {
@@ -138,6 +138,8 @@ export class ClientPerp extends GamePerp {
         income_nopenalty?: number;
         consumed_tokens?: ConstructorParameters<typeof ProfileSet>[1];
       };
+      dropProfileSet(dataRec.ProfileSet);
+      dropProfileSet(dataRec.ConsumedProfileSet);
       dataRec.ProfileSet = new ProfileSet(
         { DBAmounts: true, lockNotInDB: true, filter_is_query: 'blue', sortByGestalt: true },
         dataRec.consumed_tokens ?? []

@@ -18,7 +18,7 @@ import {
   type RenderNodeLike,
   type RenderPopupLike,
 } from './GamePerp.js';
-import { ProfileSet } from './ProfileSet.js';
+import { ProfileSet, dropProfileSet } from './ProfileSet.js';
 import { buildContactPopupVM } from './contactView.js';
 
 /** Decorator surface used by ContactPerp.markReady / collect. */
@@ -88,6 +88,7 @@ export class ContactPerp extends GamePerp {
         ProfileSet?: unknown;
         tokens?: ConstructorParameters<typeof ProfileSet>[1];
       };
+      dropProfileSet(dataRec.ProfileSet);
       dataRec.ProfileSet = new ProfileSet({ markNew: true }, dataRec.tokens ?? []);
       gnode.openPopup();
     });
