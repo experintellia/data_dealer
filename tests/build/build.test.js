@@ -12,7 +12,11 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 // Always rebuild: leftover `.xdc` files at the repo root may come from an
 // older vite config, and asserting against them would hide a broken build.
+// The exception is CI's build job, which has just run `pnpm build:all` itself
+// and sets BUILD_TEST_REUSE=1 so it does not build everything twice.
+const isRelease = process.env.BUILD_RELEASE === '1';
 beforeAll(() => {
+  if (process.env.BUILD_TEST_REUSE === '1') return;
   execSync('pnpm build:all', { cwd: root, stdio: 'pipe' });
 }, 180_000);
 
@@ -121,10 +125,10 @@ describe('dist/scripts/esm-bundle.js', () => {
   });
 
   // Default builds (BUILD_RELEASE unset) emit a separate .map file; tag
-  // builds set BUILD_RELEASE=1 to drop it.  Local `pnpm test` always
-  // takes the dev/test branch, so the .map should be present.
-  it('ships a sourcemap for dev/test builds', () => {
-    expect(existsSync(join(root, 'dist', 'scripts', 'esm-bundle.js.map'))).toBe(true);
+  // builds set BUILD_RELEASE=1 to drop it.  The build under test (this
+  // file's own or CI's) inherits the same BUILD_RELEASE as the test.
+  it('ships a sourcemap for dev/test builds, none for release builds', () => {
+    expect(existsSync(join(root, 'dist', 'scripts', 'esm-bundle.js.map'))).toBe(!isRelease);
   });
 });
 
