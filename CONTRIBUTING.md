@@ -18,7 +18,7 @@
 | `pnpm build:pages` | Standalone browser build in `dist-pages/` (what GitHub Pages serves) |
 | `pnpm quantize-assets` | Regenerate `img-casual/` and `icon-casual.png` from `img/` and `icon.png` (needs `pngquant` and `oxipng`) |
 | `pnpm test` / `pnpm test:coverage` | Unit tests (vitest), optionally with coverage in `coverage/` |
-| `pnpm test:e2e` | Playwright end-to-end tests (Chromium) against the dev server |
+| `pnpm test:e2e` | Playwright end-to-end tests (Chromium) against the dev server, or against a built `.xdc` with `E2E_XDC=data-dealer-hq.xdc` |
 | `pnpm typecheck` | `tsc --noEmit` for `scripts/`, `tests/` and `types/`, then for the config files and `tools/` |
 | `pnpm lint` / `pnpm lint:fix` | Biome lint + format check / auto-fix |
 
@@ -34,14 +34,37 @@ Unit tests are the `*.test.*` / `*.spec.*` files under `tests/` (outside
 Playwright specs live in `tests/e2e/`; `pnpm test:e2e` starts `pnpm dev` itself
 (reusing a server already on port 3000 outside CI). Install the browser once with
 `pnpm exec playwright install chromium`. Set `BUILD_VARIANT=casual` to run
-them against the casual assets.
+them against the casual assets. With `E2E_XDC=<file.xdc>` the suite runs
+against that bundle instead: `tools/serve-xdc.mjs` unpacks it and serves it
+with the mock `webxdc.js` (`pnpm build && E2E_XDC=data-dealer-hq.xdc pnpm test:e2e`).
+
+### Screenshot baselines
+
+`tests/e2e/dialog-screenshots.spec.ts` compares dialogs against PNGs rendered
+in the `mcr.microsoft.com/playwright` image that CI's e2e job runs in. On
+another machine they can differ by anti-aliasing, so a local failure of that
+spec alone is not conclusive. After a deliberate visual change, run
+**Actions → Update screenshot baselines → Run workflow** on your branch: it
+re-renders them in that image and commits the changed files. With Docker you
+can do the same locally on Linux:
+
+```sh
+pnpm build
+docker run --rm --ipc=host -v "$PWD":"$PWD" -w "$PWD" -e E2E_XDC=data-dealer-hq.xdc \
+  mcr.microsoft.com/playwright:v1.56.1-noble \
+  npx playwright test tests/e2e/dialog-screenshots.spec.ts --update-snapshots
+```
+
+When upgrading `@playwright/test`, change the image tag in both workflows to
+match (`tests/toolchain.test.js` checks this) and re-render the baselines.
 
 ## CI
 
 `.github/workflows/test.yml` runs on pull requests and on pushes to `master`:
-Biome, typecheck, unit tests with coverage, both `.xdc` builds (with a
-1.9 MB ceiling on `scripts/esm-bundle.js` and a PR comment linking the
-artifacts), and the Playwright suite. Pushing a `v*` tag also attaches both
+Biome, typecheck and unit tests with coverage in one job; both `.xdc` builds
+plus `tests/build/build.test.js` against them (with a 1.9 MB ceiling on
+`scripts/esm-bundle.js` and a PR comment linking the artifacts); and the
+Playwright suite against the HQ `.xdc`, in the Playwright image. Pushing a `v*` tag also attaches both
 `.xdc` files to a GitHub Release (see `docs/releasing.md`).
 `.github/workflows/pages.yml` deploys `pnpm build:pages` to GitHub Pages on
 every push to `master`.
