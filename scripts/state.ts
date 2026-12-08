@@ -724,8 +724,11 @@ reducers.chargePerp = function chargePerpReducer(state, delta) {
   // Compact deltas leave the token-upgrade snapshot out: it is the database
   // as it stands right before this charge, which is exactly the state this
   // reducer applies to (handlers are serialized and wait for their echo).
-  // Legacy deltas still carry it and win.
-  if (lastUpgradeData === undefined && _isTokenAt(nodes, path)) {
+  // Legacy deltas still carry it and win.  A legacy delta is recognised by
+  // cashDelta (every pre-compact chargePerp sent it); one without a snapshot
+  // keeps replaying to "no snapshot", as it always did.
+  var compact = r.cashDelta === undefined;
+  if (lastUpgradeData === undefined && compact && _isTokenAt(nodes, path)) {
     lastUpgradeData = {
       profiles_value: (state.game_values && state.game_values.profiles_value) || 0,
       token_map: buildTokenMap(nodes),
