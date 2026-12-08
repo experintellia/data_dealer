@@ -3074,8 +3074,19 @@ function _integrateCollected(
   var profilesIncrement = ps.profiles_value || 0;
 
   var integratedIds = state.integrated_ids || {};
-  var dup = integratedIds[collectId] ? profilesIncrement : 0;
-  var increment = integratedIds[collectId] ? 0 : profilesIncrement;
+  // profiles_max is the population of the player's cities.  Like dd_app's
+  // Database.merge (new_number = min(maximum, number + increment)), only the
+  // profiles that fit count; the rest are dups.  An over-cap save (from
+  // before the cap) comes back down to profiles_max.
+  var oldProfiles = state.game_values.profiles_value || 0;
+  var profilesMax = state.game_values.profiles_max;
+  var profilesCap = typeof profilesMax === 'number' ? profilesMax : Number.POSITIVE_INFINITY;
+  var newProfiles = Math.min(
+    profilesCap,
+    oldProfiles + (integratedIds[collectId] ? 0 : profilesIncrement)
+  );
+  var increment = Math.max(0, newProfiles - oldProfiles);
+  var dup = profilesIncrement - increment;
   var newIntegratedIds = Object.assign({}, integratedIds, { [collectId]: true });
 
   // Production integrate rewards (xp / cash / karma) come from mission rewards,
@@ -3093,7 +3104,7 @@ function _integrateCollected(
   var newGv: GameValues = Object.assign({}, state.game_values, {
     xp_value: (state.game_values.xp_value || 0) + xpGain,
     karma_value: Math.max(-100, Math.min(100, (state.game_values.karma_value || 0) + karmaGain)),
-    profiles_value: (state.game_values.profiles_value || 0) + increment,
+    profiles_value: newProfiles,
     ap_snapshot: Math.max(0, (state.game_values.ap_snapshot || 0) - 1),
   });
 

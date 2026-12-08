@@ -46,6 +46,8 @@ test('integrate dilutes untouched token shares + crosssum stays under 100', asyn
     state.game_values = Object.assign({}, state.game_values, {
       ap_snapshot: 10,
       profiles_value: 0,
+      // Room for both sets (the engine caps profiles at profiles_max).
+      profiles_max: 1_000_000,
     });
     state.db_queue = [
       {
