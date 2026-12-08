@@ -122,6 +122,9 @@ export interface LocalState {
   active_missions: string[];
   /** Monotonic epoch-ms timestamp; guards against clock-skew rewinding progress. */
   last_seen_ts: number;
+  /** Highest `seq` among this player's own applied updates; the next
+   *  update sent gets last_seq + 1.  Absent in older saves (= 0). */
+  last_seq?: number;
   /** Monotonic node-id counter; incremented by buyPerp. */
   node_counter: number;
   integrated_ids: Record<string, boolean>;
@@ -148,6 +151,11 @@ export interface Delta {
   args?: any[];
   result?: any;
   ts?: number;
+  /** Random per-delta id; lets the sender wait for its own echo (boot.ts expectEcho). */
+  id?: string;
+  /** Per-player update counter: 1, 2, 3 … (LocalEngine _persistDelta).
+   *  Peer rows keep the highest; older history has none. */
+  seq?: number;
   /** Carried by setLocale deltas. */
   locale?: string;
 }
@@ -210,34 +218,6 @@ export var SAVE_FORMAT = 'data_dealer_save';
 export var SAVE_VERSION = 1;
 
 var _defaultSeed: GameSeed = (defaultGameData as GameSeed) || { game_values: {} };
-
-// Every handler op that can appear as delta.op.  Read-only handlers
-// (getToken, ping, etc.) never produce deltas but get stubs for completeness.
-var OP_NAMES = [
-  'loadGame',
-  'setPerpCoordinates',
-  'integrateCollected',
-  'collectPerp',
-  'chargePerp',
-  'buySlots',
-  'buyKarma',
-  'buyPerp',
-  'getProvidedPerps',
-  'sellPowerup',
-  'buyPowerup',
-  'getPowerups',
-  'setDisplayName',
-  'getRanking',
-  'getToken',
-  'getSessionLocale',
-  'ping',
-  'checkUsername',
-  'setLocale',
-  'dismissMissionBriefing',
-  'markTokenSeen',
-  'recheckMissions',
-  'importSave',
-];
 
 // ---------------------------------------------------------------------------
 // freshState
@@ -412,7 +392,7 @@ export function buildSaveFile(state: LocalState, exportedAt?: number): SaveFile 
  *
  * Validates a previously-exported save file's JSON text.  Fails closed:
  *   - 'malformed' — not JSON, wrong format marker, non-numeric save_version,
- *                   or missing/!object state body
+ *                   or a state body _isSaveState rejects
  *   - 'version'   — numeric but NEWER save_version than this build understands
  * Older save_versions are intentionally accepted: additive changes migrate for
  * free because the importSave reducer fills any absent field from freshState
@@ -435,12 +415,35 @@ export function parseSaveFile(text: string): ParsedSave {
   if (data.save_version > SAVE_VERSION) {
     return { ok: false, error: 'version' };
   }
-  // A valid save must carry an object state body with game_values — the one
-  // field every real game has and the cheapest structural sanity check.
-  if (!data.state || typeof data.state !== 'object' || typeof data.state.game_values !== 'object') {
+  if (!_isSaveState(data.state)) {
     return { ok: false, error: 'malformed' };
   }
   return { ok: true, save: data as SaveFile };
+}
+
+// Collections of objects the reducers / materializer / loadGame iterate.  A
+// non-array one (or a null element) would throw on every cold start once
+// stored, and a wedged boot can't even reach the import screen.
+var _SAVE_ARRAYS = ['nodes', 'nodes_charging', 'nodes_collect', 'db_queue', 'mission_goals'];
+
+function _isObj(v: any): boolean {
+  return !!v && typeof v === 'object';
+}
+
+// A valid save state (and every state applyDelta returns) is an object with an
+// object game_values (the one field every real game has) and, where present,
+// array collections of objects; active_missions holds gestalt strings.
+// ponytail: shape only, element fields (instance_data, full_path…) aren't
+// checked; add them if a crafted one turns out to wedge loadGame too.
+function _isSaveState(s: any): boolean {
+  return (
+    _isObj(s) &&
+    _isObj(s.game_values) &&
+    (s.active_missions === undefined || Array.isArray(s.active_missions)) &&
+    _SAVE_ARRAYS.every(function (k) {
+      return s[k] === undefined || (Array.isArray(s[k]) && s[k].every(_isObj));
+    })
+  );
 }
 
 function _seedNodesFromTree(src: GameSeed): GameNode[] {
@@ -493,7 +496,9 @@ function _seedNodesFromTree(src: GameSeed): GameNode[] {
 // ---------------------------------------------------------------------------
 // Each reducer is a pure function (state, delta) → newState.
 
-var reducers: Record<string, Reducer> = {};
+// Null prototype: delta.op is untrusted, so 'toString' / '__proto__' etc. must
+// miss here instead of resolving to an Object.prototype member.
+var reducers: Record<string, Reducer> = Object.create(null);
 
 // Pulls mission_goals + active_missions out of a delta result whose
 // progression handler shipped them under .missions.mission_data. Returns
@@ -872,15 +877,6 @@ reducers.importSave = function importSaveReducer(state, delta) {
   return merged;
 };
 
-// Stubs — return state unchanged until Wave 4+ fills them in.
-OP_NAMES.forEach(function (op) {
-  if (!reducers[op]) {
-    reducers[op] = function stubReducer(state) {
-      return state;
-    };
-  }
-});
-
 // ---------------------------------------------------------------------------
 // Peer aggregator
 // ---------------------------------------------------------------------------
@@ -896,15 +892,27 @@ OP_NAMES.forEach(function (op) {
 // aggregator timestamp-LWW rather than insertion-order-LWW.
 function _applyPeerDelta(state: LocalState, delta: Delta): LocalState {
   var addr = delta.addr;
-  if (!addr) return state;
+  // '__proto__' would replace newPeers' prototype below instead of adding a row
+  // (a non-string addr like ['__proto__'] coerces to that key).
+  if (typeof addr !== 'string' || !addr || addr === '__proto__') return state;
 
   var peers = state.peers || {};
   var existing: PeerEntry = peers[addr] || {};
 
-  // Stale-delta guard: skip if this delta is older than the last we recorded.
+  // Stale-delta guard, so a row converges whatever the arrival order.  Order
+  // by the player's update counter `seq` when both sides have one: `ts` is
+  // the sender's wall clock, and one far-future ts would freeze the row.
+  // A tie (the same seq from two of the player's devices) goes to the later
+  // ts.  Older history without seq falls back to ts alone.
+  var prevSeq = typeof existing.last_seen_serial === 'number' ? existing.last_seen_serial : null;
   var prevTs =
     typeof existing.last_seen_ts === 'number' ? existing.last_seen_ts : Number.NEGATIVE_INFINITY;
-  if (typeof delta.ts === 'number' && delta.ts < prevTs) return state;
+  if (typeof delta.seq === 'number' && prevSeq !== null) {
+    if (delta.seq < prevSeq) return state;
+    if (delta.seq === prevSeq && typeof delta.ts === 'number' && delta.ts < prevTs) return state;
+  } else if (typeof delta.ts === 'number' && delta.ts < prevTs) {
+    return state;
+  }
 
   var peer: PeerEntry = Object.assign({}, existing);
 
@@ -926,7 +934,8 @@ function _applyPeerDelta(state: LocalState, delta: Delta): LocalState {
   }
 
   if (typeof delta.ts === 'number') peer.last_seen_ts = delta.ts;
-  if (!('last_seen_serial' in peer)) peer.last_seen_serial = null;
+  if (typeof delta.seq === 'number') peer.last_seen_serial = delta.seq;
+  else if (!('last_seen_serial' in peer)) peer.last_seen_serial = null;
 
   var newPeers = Object.assign({}, peers);
   newPeers[addr] = peer;
@@ -946,9 +955,10 @@ function _applyPeerDelta(state: LocalState, delta: Delta): LocalState {
  * Guards applied (in order):
  *   1. Malformed delta  → return state unchanged
  *   2. Schema-version mismatch → reset to freshState (graceful forward-compat)
- *   3. Other-peer addr  → skip (Phase 6 leaderboard handles cross-user deltas)
+ *   3. Other-peer or missing addr → skip (Phase 6 leaderboard handles cross-user deltas)
  *   4. Clock-skew guard → last_seen_ts = max(Date.now(), last_seen_ts)
  *   5. Dispatch to reducer[delta.op]; unknown op → return guarded state as-is
+ *   6. Reducer result failing _isSaveState → return guarded state as-is
  */
 export function applyDelta(state: LocalState, delta: any): LocalState {
   if (!delta || typeof delta !== 'object' || delta.kind !== 'delta') {
@@ -973,8 +983,11 @@ export function applyDelta(state: LocalState, delta: any): LocalState {
 
   // Guard 3: ignore other peers' deltas (multi-device: only own addr mutates).
   // Runs before any state.addr mutation; also fires when state.addr is empty
-  // so a foreign delta can never seed our identity (closes #130).
-  if (delta.addr && delta.addr !== state.addr) {
+  // so a foreign delta can never seed our identity (closes #130).  An addr-less
+  // delta is never ours — every own delta carries state.addr (_mkDelta).  addr
+  // is unauthenticated, so a forged `addr: <ours>` still gets through; the
+  // shape check below only keeps such a delta from wedging boot.
+  if (!delta.addr || delta.addr !== state.addr) {
     return state;
   }
 
@@ -986,7 +999,18 @@ export function applyDelta(state: LocalState, delta: any): LocalState {
   // Guard 5: dispatch
   var reducer = reducers[delta.op];
   if (!reducer) {
-    return next;
+    return _withLastSeq(next, delta as Delta);
   }
-  return reducer(next, delta as Delta);
+  // Guard 6: drop a result that loadGame / the materializer couldn't iterate.
+  // ponytail: rescans the whole state per delta, O(nodes); cheap at game sizes.
+  var out = reducer(next, delta as Delta);
+  var result = _isSaveState(out) ? out : next;
+  // Track the own update counter after the reducer, so no reducer (e.g.
+  // importSave replacing the state) can move it backwards.
+  return _withLastSeq(result, delta as Delta);
+}
+
+function _withLastSeq(state: LocalState, delta: Delta): LocalState {
+  if (typeof delta.seq !== 'number' || delta.seq <= (state.last_seq || 0)) return state;
+  return Object.assign({}, state, { last_seq: delta.seq });
 }

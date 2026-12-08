@@ -14,6 +14,7 @@ import {
   TokenSubpopDialog,
   fireAction,
   isMobileWidth,
+  markTokenSeenOnOpen,
   openSubpopDialog,
 } from './perpShared.js';
 
@@ -30,6 +31,7 @@ export function ContactPopup({ vm, onClose, popup }: ContactPopupProps) {
 
   const handleOpenToken = useCallback(
     (gestalt: string) => {
+      markTokenSeenOnOpen(popup, vm.tokens, gestalt);
       if (isMobileWidth()) {
         const token = vm.tokens.find((t) => t.gestalt === gestalt);
         if (token) openSubpopDialog(TokenSubpopDialog, { token });
@@ -37,7 +39,7 @@ export function ContactPopup({ vm, onClose, popup }: ContactPopupProps) {
         setOpenToken(gestalt);
       }
     },
-    [vm.tokens]
+    [vm.tokens, popup]
   );
 
   return (

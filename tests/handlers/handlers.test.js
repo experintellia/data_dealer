@@ -1,4 +1,3 @@
-// @ts-nocheck — strict-TS quarantine; remove when this file is migrated to TS (issue #147)
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   buyKarma,
@@ -813,6 +812,18 @@ describe('buyPowerup — happy path', () => {
     const before = getState().game_values.karma_value;
     const { result } = await buyPowerup(PROJECT_NODE.full_path, 0, 'ad002');
     expect(result.game_values.karma_value).toBe(before + 1);
+  });
+
+  it('clamps karma_value at 100', async () => {
+    // Unclamped 101 made the next integrateCollected clamp back to 100 and
+    // re-fire the karma_saint achievement.
+    setState(
+      mkProjectState({
+        game_values: Object.assign({}, freshState('test@local').game_values, { karma_value: 100 }),
+      })
+    );
+    const { result } = await buyPowerup(PROJECT_NODE.full_path, 0, 'ad002');
+    expect(result.game_values.karma_value).toBe(100);
   });
 
   it('applies charge_cost_modifier to charge_cost', async () => {
@@ -2365,29 +2376,22 @@ describe('buySlots — error: exactly one coin short of slot cost', () => {
   });
 });
 
-describe('buyPerp — current behaviour (regression-only, not endorsement): ProxyPerp slot check skipped when parent absent', () => {
-  // TODO: The bypass of the ProxyPerp slot check when parentNode is absent
-  // is a known bug.  The desired behaviour is an explicit error code (e.g.
-  // error:5 "parent not found") instead of a silent success.  These tests
-  // document the *current* (buggy) behaviour and will need to be updated when
-  // the bug is fixed.  See issue #150 (filed from PR #149 review).
-  //
-  // When the parent path is not 'Imperium' or 'Database' and doesn't exist in
-  // state.nodes, the ProxyPerp slot check is bypassed (parentNode = null).
-  it('succeeds and creates the node when a non-root parent is absent from state.nodes', async () => {
+describe('buyPerp — failure: parent path not in state.nodes', () => {
+  // A non-root parent that isn't in state.nodes used to skip the
+  // provided_perps / required_providers / ProxyPerp slot checks and buy
+  // anyway, so a crafted call could place any perp anywhere.  It now fails
+  // with error 1, like the other validation failures.
+  it('rejects a buy under a non-root parent that does not exist', async () => {
     setState(mkBuyPerpState());
-    // 'Imperium.missingProxy' is not in state.nodes.
+    const before = getState();
     const { result } = await buyPerp('Imperium.missingProxy', 'contact001');
-    // Level + cash guards pass (level 3, 10000 cash); parent lookup skips ProxyPerp check.
-    expect(result.error).toBeUndefined();
-    expect(result.node.full_path).toBe('Imperium.missingProxy.contact001');
+    expect(result.error).toBe(1);
+    expect(getState()).toBe(before);
   });
 
-  it('does not enforce ProxyPerp slot limits when the ProxyPerp parent is absent from state.nodes', async () => {
-    // A ProxyPerp with max_slots=3, but removed from state.nodes before the call.
-    // Because parentNode is null, max_slots enforcement is skipped and the buy succeeds.
+  it('does not bypass ProxyPerp slot limits through an absent proxy path', async () => {
     setState(mkBuyPerpState());
     const { result } = await buyPerp('Imperium.proxy001', 'project001');
-    expect(result.error).toBeUndefined();
+    expect(result.error).toBe(1);
   });
 });
