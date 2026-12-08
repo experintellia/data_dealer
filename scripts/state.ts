@@ -122,6 +122,9 @@ export interface LocalState {
   active_missions: string[];
   /** Monotonic epoch-ms timestamp; guards against clock-skew rewinding progress. */
   last_seen_ts: number;
+  /** Highest `seq` among this player's own applied updates; the next
+   *  update sent gets last_seq + 1.  Absent in older saves (= 0). */
+  last_seq?: number;
   /** Monotonic node-id counter; incremented by buyPerp. */
   node_counter: number;
   integrated_ids: Record<string, boolean>;
@@ -148,6 +151,11 @@ export interface Delta {
   args?: any[];
   result?: any;
   ts?: number;
+  /** Random per-delta id; lets the sender wait for its own echo (boot.ts expectEcho). */
+  id?: string;
+  /** Per-player update counter: 1, 2, 3 … (LocalEngine _persistDelta).
+   *  Peer rows keep the highest; older history has none. */
+  seq?: number;
   /** Carried by setLocale deltas. */
   locale?: string;
 }
@@ -644,6 +652,67 @@ reducers.buyPerp = function buyPerpReducer(state, delta) {
   });
 };
 
+// TokenPerp gestalts as the ruleset names them.  Also keeps keys such as
+// '__proto__' or 'constructor' from an untrusted share map out of the tree.
+var TOKEN_GESTALT_RE = /^(?:token|origin|supertoken)\d+$/;
+
+/**
+ * gestalt → instance_data.amount for every TokenPerp node (0 when unset),
+ * mirroring the GameRoot.DBTokens map the UI keys upgrade math against.
+ */
+export function buildTokenMap(nodes: GameNode[] | undefined): Record<string, number> {
+  var out: Record<string, number> = {};
+  (nodes || []).forEach(function (n) {
+    if (n.game_type === 'TokenPerp' && n.gestalt && n.instance_data) {
+      var amt = n.instance_data.amount;
+      out[n.gestalt] = typeof amt === 'number' ? amt : 0;
+    }
+  });
+  return out;
+}
+
+function _isTokenAt(nodes: GameNode[], path: string): boolean {
+  for (var i = 0; i < nodes.length; i++) {
+    var n = nodes[i];
+    if (n && n.full_path === path) return n.game_type === 'TokenPerp';
+  }
+  return false;
+}
+
+// integrateCollected's compact shape: absolute shares per token gestalt.
+// Only `amount` changes on an existing token (its position, charge and
+// upgrade snapshot stay); a gestalt the database lacks becomes a new
+// TokenPerp under Database, as the handler's merge created it.
+function _applyTokenShares(nodes: GameNode[], shares: Record<string, unknown>): GameNode[] {
+  var valid: Record<string, number> = {};
+  Object.keys(shares).forEach(function (g) {
+    var v = shares[g];
+    if (TOKEN_GESTALT_RE.test(g) && typeof v === 'number' && Number.isFinite(v)) valid[g] = v;
+  });
+  var seen: Record<string, boolean> = {};
+  var out = nodes.map(function (n) {
+    if (n.game_type !== 'TokenPerp' || !n.gestalt) return n;
+    var share = valid[n.gestalt];
+    if (share === undefined) return n;
+    seen[n.gestalt] = true;
+    return Object.assign({}, n, {
+      instance_data: Object.assign({}, n.instance_data, { amount: share }),
+    });
+  });
+  Object.keys(valid).forEach(function (g) {
+    if (seen[g]) return;
+    out.push({
+      game_id: g,
+      gestalt: g,
+      game_type: 'TokenPerp',
+      full_type: 'TokenPerp:' + g,
+      full_path: 'Database.' + g,
+      instance_data: { amount: valid[g] as number },
+    });
+  });
+  return out;
+}
+
 reducers.chargePerp = function chargePerpReducer(state, delta) {
   var r = delta.result || {};
   var chargeEntry = r.chargeEntry;
@@ -658,6 +727,22 @@ reducers.chargePerp = function chargePerpReducer(state, delta) {
     chargeEntry.result && chargeEntry.result.last_upgrade_data
       ? chargeEntry.result.last_upgrade_data
       : undefined;
+  // Compact deltas leave the token-upgrade snapshot out: it is the database
+  // as it stands right before this charge, which is exactly the state this
+  // reducer applies to (handlers are serialized and wait for their echo).
+  // Legacy deltas still carry it and win.  A legacy delta is recognised by
+  // cashDelta (every pre-compact chargePerp sent it); one without a snapshot
+  // keeps replaying to "no snapshot", as it always did.
+  var compact = r.cashDelta === undefined;
+  if (lastUpgradeData === undefined && compact && _isTokenAt(nodes, path)) {
+    lastUpgradeData = {
+      profiles_value: (state.game_values && state.game_values.profiles_value) || 0,
+      token_map: buildTokenMap(nodes),
+    };
+    chargeEntry = Object.assign({}, chargeEntry, {
+      result: Object.assign({}, chargeEntry.result, { last_upgrade_data: lastUpgradeData }),
+    });
+  }
   var newNodes = nodes.map(function (n) {
     if (n.full_path !== path) return n;
     var newInstance: Record<string, any> = Object.assign({}, n.instance_data, {
@@ -669,12 +754,13 @@ reducers.chargePerp = function chargePerpReducer(state, delta) {
     return Object.assign({}, n, { instance_data: newInstance });
   });
 
-  var stillCharging = _filterByPath(state.nodes_charging, chargeEntry.path) as ChargingEntry[];
+  var stillCharging = _filterByPath(state.nodes_charging, path) as ChargingEntry[];
 
   // Snapshot pattern (#119/#120): the handler emits the post-mutation
   // game_values in r.game_values; applying it via Object.assign is idempotent
-  // under self-echo. The incremental form below remains as a fallback for
-  // already-persisted pre-fix deltas so they still replay correctly.
+  // under self-echo. The incremental form below (cashDelta / xpInc, no longer
+  // sent) remains as a fallback for already-persisted pre-fix deltas so they
+  // still replay correctly.
   var gv = state.game_values || {};
   var newGv: GameValues;
   if (r.game_values) {
@@ -764,7 +850,10 @@ reducers.integrateCollected = function integrateCollectedReducer(state, delta) {
     : state.game_values;
 
   var newNodes = state.nodes;
-  if (r.nodes && r.nodes.length) {
+  if (r.shares && typeof r.shares === 'object') {
+    newNodes = _applyTokenShares(state.nodes || [], r.shares);
+  } else if (r.nodes && r.nodes.length) {
+    // Legacy shape: whole token nodes, instance_data replaced wholesale.
     var existingPaths: Record<string, boolean> = {};
     var updMap: Record<string, any> = {};
     r.nodes.forEach(function (u: any) {
@@ -891,10 +980,20 @@ function _applyPeerDelta(state: LocalState, delta: Delta): LocalState {
   var peers = state.peers || {};
   var existing: PeerEntry = peers[addr] || {};
 
-  // Stale-delta guard: skip if this delta is older than the last we recorded.
+  // Stale-delta guard, so a row converges whatever the arrival order.  Order
+  // by the player's update counter `seq` when both sides have one: `ts` is
+  // the sender's wall clock, and one far-future ts would freeze the row.
+  // A tie (the same seq from two of the player's devices) goes to the later
+  // ts.  Older history without seq falls back to ts alone.
+  var prevSeq = typeof existing.last_seen_serial === 'number' ? existing.last_seen_serial : null;
   var prevTs =
     typeof existing.last_seen_ts === 'number' ? existing.last_seen_ts : Number.NEGATIVE_INFINITY;
-  if (typeof delta.ts === 'number' && delta.ts < prevTs) return state;
+  if (typeof delta.seq === 'number' && prevSeq !== null) {
+    if (delta.seq < prevSeq) return state;
+    if (delta.seq === prevSeq && typeof delta.ts === 'number' && delta.ts < prevTs) return state;
+  } else if (typeof delta.ts === 'number' && delta.ts < prevTs) {
+    return state;
+  }
 
   var peer: PeerEntry = Object.assign({}, existing);
 
@@ -916,7 +1015,8 @@ function _applyPeerDelta(state: LocalState, delta: Delta): LocalState {
   }
 
   if (typeof delta.ts === 'number') peer.last_seen_ts = delta.ts;
-  if (!('last_seen_serial' in peer)) peer.last_seen_serial = null;
+  if (typeof delta.seq === 'number') peer.last_seen_serial = delta.seq;
+  else if (!('last_seen_serial' in peer)) peer.last_seen_serial = null;
 
   var newPeers = Object.assign({}, peers);
   newPeers[addr] = peer;
@@ -980,10 +1080,18 @@ export function applyDelta(state: LocalState, delta: any): LocalState {
   // Guard 5: dispatch
   var reducer = reducers[delta.op];
   if (!reducer) {
-    return next;
+    return _withLastSeq(next, delta as Delta);
   }
   // Guard 6: drop a result that loadGame / the materializer couldn't iterate.
   // ponytail: rescans the whole state per delta, O(nodes); cheap at game sizes.
   var out = reducer(next, delta as Delta);
-  return _isSaveState(out) ? out : next;
+  var result = _isSaveState(out) ? out : next;
+  // Track the own update counter after the reducer, so no reducer (e.g.
+  // importSave replacing the state) can move it backwards.
+  return _withLastSeq(result, delta as Delta);
+}
+
+function _withLastSeq(state: LocalState, delta: Delta): LocalState {
+  if (typeof delta.seq !== 'number' || delta.seq <= (state.last_seq || 0)) return state;
+  return Object.assign({}, state, { last_seq: delta.seq });
 }

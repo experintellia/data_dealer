@@ -68,6 +68,9 @@ export class RenderDragHandler {
   listeners: DraggableNode[];
   state: 'stopped' | 'started' | 'moved';
   dragging: boolean;
+  /** Increments on every dragstart, so a node's pending long-press timer
+   *  can tell whether the gesture it was started in is still the current one. */
+  gesture = 0;
   dragVector: { x: number; y: number };
   dragStartPos: { x: number; y: number };
   dragMovePos: { x: number; y: number };
@@ -115,6 +118,7 @@ export class RenderDragHandler {
     this.dragStartPos = userPos;
     this.dragMovePos = userPos;
     this.dragging = true;
+    this.gesture++;
     this.dragVector.x = (this.dragMovePos.x - this.dragStartPos.x) * this.scale;
     this.dragVector.y = (this.dragMovePos.y - this.dragStartPos.y) * this.scale;
   }
@@ -130,6 +134,9 @@ export class RenderDragHandler {
     }
     this.listeners.length = 0;
     this.dragging = false;
+    // A node pressed in this gesture but not yet attached must not join
+    // a later one.
+    this.off('catchup');
   }
 
   on(event: string, func: (e: DragEventLike) => void): void {

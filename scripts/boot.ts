@@ -51,6 +51,18 @@ type PeersChangedSubscriber = (state: LocalState) => void;
 
 let _currentState: LocalState | null = null;
 let _bootPromise: Promise<LocalState> | null = null;
+let _listening = false;
+
+// Own updates whose echo a handler is waiting for, keyed by delta id. The
+// listener settles an entry once it has applied (or skipped) that update.
+interface EchoWaiter {
+  resolve: () => void;
+  timer: ReturnType<typeof setTimeout> | null;
+}
+const _echoWaiters = new Map<string, EchoWaiter>();
+
+/** How long a handler waits for its own echo before carrying on anyway. */
+export const ECHO_TIMEOUT_MS = 10_000;
 
 // Subscribers notified whenever applyDelta produces a new state.peers
 // reference.  Used by the Topscores view to refresh the leaderboard
@@ -89,6 +101,7 @@ export function boot(options?: BootOptions): Promise<LocalState> {
 
   let listenerPromise: Promise<void> | null = null;
   if (typeof webxdc !== 'undefined' && webxdc) {
+    _listening = true;
     listenerPromise = webxdc.setUpdateListener(function (update) {
       const prevPeers = _currentState && _currentState.peers;
       try {
@@ -99,6 +112,7 @@ export function boot(options?: BootOptions): Promise<LocalState> {
         // boot for good.
         console.error('boot.ts: skipping update', update.serial, err);
       }
+      _settleEcho(update.payload);
       if (_currentState && _currentState.peers !== prevPeers) {
         _notifyPeersChanged();
       }
@@ -140,6 +154,46 @@ function _state(): LocalState {
   return _currentState;
 }
 
+function _settleEcho(payload: unknown): void {
+  if (!_echoWaiters.size || !payload || typeof payload !== 'object') return;
+  const id = (payload as { id?: unknown }).id;
+  if (typeof id !== 'string') return;
+  const w = _echoWaiters.get(id);
+  if (!w) return;
+  _echoWaiters.delete(id);
+  if (w.timer !== null) clearTimeout(w.timer);
+  w.resolve();
+}
+
+/**
+ * expectEcho(id) → Promise<void>
+ *
+ * Resolves once the update listener has applied the own update whose payload
+ * carries this `id`. Register BEFORE calling sendUpdate: a messenger may
+ * deliver the echo synchronously (the unit-test harness does). State still
+ * changes only in the listener; this only lets LocalEngine wait for it, so
+ * the next action reads post-echo state (the stale-state race).
+ *
+ * Resolves at once when no listener is registered (no webxdc), and after
+ * ECHO_TIMEOUT_MS if the echo never arrives, so a lost echo can't wedge the
+ * game. The late echo is still applied normally when it lands.
+ */
+export function expectEcho(id: string): Promise<void> {
+  if (!_listening) return Promise.resolve();
+  return new Promise<void>(function (resolve) {
+    const w: EchoWaiter = { resolve: resolve, timer: null };
+    if (typeof setTimeout === 'function') {
+      w.timer = setTimeout(function () {
+        if (_echoWaiters.get(id) !== w) return;
+        _echoWaiters.delete(id);
+        console.warn('boot.ts: no echo for update', id, 'after', ECHO_TIMEOUT_MS, 'ms');
+        resolve();
+      }, ECHO_TIMEOUT_MS);
+    }
+    _echoWaiters.set(id, w);
+  });
+}
+
 /**
  * getBootPromise() → Promise<LocalState> | null
  * Returns the in-flight (or resolved) boot() promise, or null if boot()
@@ -176,6 +230,12 @@ export function getState(): LocalState {
 export function __resetBootForTest(): void {
   _bootPromise = null;
   _currentState = null;
+  _listening = false;
+  for (const w of _echoWaiters.values()) {
+    if (w.timer !== null) clearTimeout(w.timer);
+    w.resolve();
+  }
+  _echoWaiters.clear();
   _replayProgress.serial = 0;
   _replayProgress.max_serial = 0;
   _replayProgress.done = false;

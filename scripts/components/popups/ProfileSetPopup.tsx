@@ -15,6 +15,7 @@ import {
   TokenSubpopDialog,
   fireAction,
   isMobileWidth,
+  markTokenSeenOnOpen,
   openSubpopDialog,
 } from './perpShared.js';
 
@@ -31,6 +32,7 @@ export function ProfileSetPopup({ vm, onClose, popup }: ProfileSetPopupProps) {
 
   const handleOpenToken = useCallback(
     (gestalt: string) => {
+      markTokenSeenOnOpen(popup, vm.tokens, gestalt);
       if (isMobileWidth()) {
         const token = vm.tokens.find((t) => t.gestalt === gestalt);
         if (token) openSubpopDialog(TokenSubpopDialog, { token });
@@ -38,7 +40,7 @@ export function ProfileSetPopup({ vm, onClose, popup }: ProfileSetPopupProps) {
         setOpenToken(gestalt);
       }
     },
-    [vm.tokens]
+    [vm.tokens, popup]
   );
 
   return (

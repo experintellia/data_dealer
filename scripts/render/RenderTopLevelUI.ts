@@ -386,12 +386,17 @@ export class RenderStatusbar extends RenderNode {
       if (groot.ap_value >= groot.xp_level.ap_max) {
         return;
       }
-      const jtext = $(this).find('.StatusRemain');
-      jtext.show();
       const APT = groot.APTicker;
-      node.startLoop(() => {
+      const showRemain = (): void => {
+        // Look up .StatusRemain each fire, as refreshAPRemainIfEmpty does:
+        // render() replaces the status bar DOM, so an element captured at
+        // hover time goes stale on the next status update.
+        const jtext = node.jdomelem.find('.StatusItem.AP .StatusRemain');
+        jtext.show();
         jtext.html(RenderStatusbar.textMoreIn() + span(toTime(APT?.getRemainingTime?.() ?? 0)));
-      }, 1000);
+      };
+      showRemain();
+      node.startLoop(showRemain, 1000);
     });
 
     jq.on('mouseleave', '.StatusItem.AP', function (this: HTMLElement, e: UIEventLike) {

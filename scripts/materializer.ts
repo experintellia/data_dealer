@@ -153,11 +153,16 @@ export function materialize(state: LocalState, now: number): MaterializeResult {
     var apUpdate = typeof gv.ap_update === 'number' ? gv.ap_update : now;
     var elapsed = Math.max(0, now - apUpdate);
     var ticks = Math.floor(elapsed / gv.ap_inc_interval);
+    var apSnapshot = Math.min(gv.ap_max, gv.ap_snapshot + ticks * gv.ap_inc_value);
     newGv = Object.assign({}, gv, {
-      ap_snapshot: Math.min(gv.ap_max, gv.ap_snapshot + ticks * gv.ap_inc_value),
-      // Advance ap_update only to the last full-tick boundary so the
-      // fractional remainder is preserved across stepwise materializations.
-      ap_update: apUpdate + ticks * gv.ap_inc_interval,
+      ap_snapshot: apSnapshot,
+      // Below max, advance ap_update only to the last full-tick boundary so
+      // the fractional remainder is preserved across stepwise
+      // materializations.  At max the clock is paused: park it at `now`, so
+      // the first spend below max waits a whole interval for the next point
+      // (deliberately unlike dd_app's calculateAP, which kept it running).
+      ap_update:
+        apSnapshot >= gv.ap_max ? Math.max(apUpdate, now) : apUpdate + ticks * gv.ap_inc_interval,
     });
   }
 

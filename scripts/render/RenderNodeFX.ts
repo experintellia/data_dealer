@@ -390,6 +390,11 @@ export function applyRenderNodeFX(deps: RenderNodeFXDeps): void {
       if (computed) oPos = computed;
     }
     if (!oPos) {
+      // No queue item to fly from (e.g. the queue re-rendered mid-merge):
+      // skip the flight, but undo what the start of the FX set up.
+      tickerRemoveListener(spark);
+      spark.remove();
+      if (isnew) this.show();
       if (cb) cb();
       return;
     }
@@ -414,6 +419,7 @@ export function applyRenderNodeFX(deps: RenderNodeFXDeps): void {
         spark.hide();
         if (isnew) this.show();
         this.FXBounce();
+        tickerRemoveListener(spark);
         spark.remove();
         if (cb) cb();
       });

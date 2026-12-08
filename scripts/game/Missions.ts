@@ -220,6 +220,19 @@ export class Missions extends GameNode {
   }): void {
     const groot = this.GameRoot;
 
+    // mission_goals is a full snapshot: play the FX only for goals that flip
+    // to complete in this update, not on every later progress tick.  Decide
+    // before complete_missions runs: completing a mission marks all of its
+    // goals complete locally (local_states_complete).
+    const justCompleted = (missions.mission_data?.mission_goals ?? []).some((goal) => {
+      const g = goal as { mission?: unknown; position?: unknown; complete?: boolean };
+      if (!g.complete || typeof g.mission !== 'string') return false;
+      const known = (this.Missions[g.mission]?.data?.goals ?? []).find(
+        (own) => own.position === g.position
+      );
+      return !known?.complete;
+    });
+
     if (missions.complete_missions) {
       missions.complete_missions.forEach((gestalt) => {
         const m = this.getMission(gestalt);
@@ -231,11 +244,7 @@ export class Missions extends GameNode {
     }
     this.updateMissionGoals();
     if (missions.mission_data && missions.mission_data.mission_goals) {
-      missions.mission_data.mission_goals.forEach((goal) => {
-        if ((goal as { complete?: boolean }).complete) {
-          groot.renderNode?.FXMissionGoalComplete?.();
-        }
-      });
+      if (justCompleted) groot.renderNode?.FXMissionGoalComplete?.();
       this.updateMissionGoals(missions.mission_data.mission_goals);
     }
     if (missions.mission_data && missions.mission_data.active_missions) {

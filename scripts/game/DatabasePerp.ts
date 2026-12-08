@@ -48,7 +48,13 @@ export class DatabasePerp extends GamePerp {
     });
   }
 
-  BuyCity(bgestalt: string, placePos?: { x: number; y: number }): void {
+  /** `fromPopup` is the popup the buy was clicked in (a CityPerp's), which
+   *  gets the no-cash cue; this perp never has a popup of its own. */
+  BuyCity(
+    bgestalt: string,
+    placePos?: { x: number; y: number },
+    fromPopup?: RenderPopupLike
+  ): void {
     const gnode = this;
     const groot = this.groot;
     const Render = getRender() as Pick<RenderApi, 'DecoratorNew'>;
@@ -63,8 +69,9 @@ export class DatabasePerp extends GamePerp {
       }
       const r = data.result;
       if (r.error !== undefined) {
-        if (gnode.renderPopup && (gnode.renderPopup as RenderPopupLike).open) {
-          (gnode.renderPopup as RenderPopupLike).trigger('no_cash');
+        const popup = fromPopup ?? (gnode.renderPopup as RenderPopupLike | undefined);
+        if (popup?.open) {
+          popup.trigger('no_cash');
         } else {
           (gnode.renderNode as RenderNodeLike | undefined)?.FXNoCash?.();
         }

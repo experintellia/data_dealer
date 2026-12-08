@@ -15,12 +15,12 @@ import i18nDe from '../i18n/de_AT.json' with { type: 'json' };
 import i18nEn from '../i18n/en_US.json' with { type: 'json' };
 import rulesetStringsDe from '../i18n/ruleset.de.json' with { type: 'json' };
 import rulesetStringsEn from '../i18n/ruleset.en.json' with { type: 'json' };
-import { getState, setState } from './boot.js';
+import { expectEcho, getState, setState } from './boot.js';
 import { now as clockNow } from './clock.js';
 import type { UpgradeValuesShape } from './game/ProfileSet.js';
 import { injectTranslations } from './inject-translations.js';
 import { materialize } from './materializer.js';
-import { applyDelta, buildSaveFile, parseSaveFile } from './state.js';
+import { applyDelta, buildSaveFile, buildTokenMap, parseSaveFile } from './state.js';
 import type {
   ChargingEntry,
   Delta,
@@ -380,10 +380,96 @@ function triggerAchievement(
 // update back — including our own. Nothing here mutates state or reads it back;
 // the real Delta Chat messenger delivers asynchronously, so any synchronous
 // post-send read would observe stale state.
+//
+// Each delta gets a random id, and the echo waiter is registered before the
+// send, so the _serialized wrapper below can hold the handler's promise (and
+// the next state-changing handler) until the listener has applied it.
+// Update counters sent but not yet echoed.  state.last_seq only moves on the
+// echo, so a handler that sends two updates before its echoes would
+// otherwise number both the same.
+var _seqsInFlight = new Set<number>();
+
+function _nextSeq(): number {
+  return Math.max(getState()?.last_seq || 0, ..._seqsInFlight) + 1;
+}
+
 function _persistDelta(delta: Delta): void {
   if (typeof webxdc !== 'undefined' && webxdc) {
+    if (!delta.id) delta.id = _newDeltaId();
+    var seq: number | undefined;
+    if (delta.seq === undefined) {
+      seq = _nextSeq();
+      delta.seq = seq;
+      _seqsInFlight.add(seq);
+    }
+    var echoed = expectEcho(delta.id);
+    if (seq !== undefined) {
+      var sent = seq;
+      var settle = function (): void {
+        _seqsInFlight.delete(sent);
+      };
+      echoed.then(settle, settle);
+    }
+    if (_echoesOfCurrentCall) _echoesOfCurrentCall.push(echoed);
     webxdc.sendUpdate({ payload: delta }, '');
   }
+}
+
+// 8 random base-36 chars (~41 bits): unique enough among one player's
+// in-flight updates, and short on the wire.
+function _newDeltaId(): string {
+  var buf = crypto.getRandomValues(new Uint32Array(2));
+  return (
+    ((buf[0] as number) % 2176782336).toString(36).padStart(6, '0') +
+    ((buf[1] as number) % 1296).toString(36).padStart(2, '0')
+  );
+}
+
+// ---------------------------------------------------------------------------
+// One state-changing action at a time (the stale-state race)
+//
+// Handlers read getState(), which only changes when the echo of an own update
+// arrives. If a second action started before the first echo, it read stale
+// state and its snapshot game_values overwrote the first action's cost or
+// reward. So every state-changing handler is wrapped: it resolves only after
+// the echoes of the deltas it sent have been applied, and the next wrapped
+// handler starts only after that. When nothing is in flight the handler runs
+// synchronously, as before. Read-only handlers are not wrapped and never wait.
+// ---------------------------------------------------------------------------
+var _echoesOfCurrentCall: Promise<void>[] | null = null;
+var _actionsInFlight = 0;
+var _actionTail: Promise<unknown> = Promise.resolve();
+
+function _serialized<A extends unknown[], R>(
+  handler: (...args: A) => Promise<R>
+): (...args: A) => Promise<R> {
+  return function (...args: A): Promise<R> {
+    var run = function (): Promise<R> {
+      var echoes: Promise<void>[] = [];
+      var outer = _echoesOfCurrentCall;
+      _echoesOfCurrentCall = echoes;
+      var out: Promise<R>;
+      try {
+        out = handler(...args);
+      } catch (err) {
+        out = Promise.reject(err);
+      } finally {
+        _echoesOfCurrentCall = outer;
+      }
+      return Promise.resolve(out).then(function (res) {
+        return Promise.all(echoes).then(function () {
+          return res;
+        });
+      });
+    };
+    _actionsInFlight++;
+    var result = _actionsInFlight === 1 ? run() : _actionTail.then(run);
+    var done = function (): void {
+      _actionsInFlight--;
+    };
+    _actionTail = result.then(done, done);
+    return result;
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -403,6 +489,62 @@ function _seededRand(seed: number): number {
   var s = seed >>> 0;
   s = (Math.imul(1664525, s) + 1013904223) >>> 0;
   return s / 0xffffffff;
+}
+
+/**
+ * A ClientPerp's payout, ported from dd_app CollectableClient
+ * (chargecollect.py getPerpChargeData).  The client popup shows the same
+ * formula (ClientPerp.getIncome), so the player is paid what they were shown:
+ *   karma × round(income_base + (Σ db[token]·amount/10000 × dbFill)^0.6
+ *                               × income_base × income_factor/1000)
+ * db[token] is the Database share (%) of each consumed data point.  dbFill
+ * sums, over owned cities, the city's origin-token share × profiles_value /
+ * the city's profiles_max.  karma = min(1, (karma + 100)/200 + 0.5).
+ */
+function _clientIncome(
+  typeData: PerpTypeData,
+  instanceData: NodeInstanceData,
+  nodes: GameNode[],
+  gv: GameValues,
+  ruleset: Ruleset
+): number {
+  var pick = function (key: string): unknown {
+    var inst = (instanceData as Record<string, unknown>)[key];
+    return inst !== undefined ? inst : (typeData as Record<string, unknown>)[key];
+  };
+  var incomeBase = Number(pick('income_base')) || 0;
+  var incomeFactor = Number(pick('income_factor')) || 0;
+  var consumed = (pick('consumed_tokens') || []) as Array<{ gestalt?: string; amount?: number }>;
+
+  var db: Record<string, number> = {};
+  var cities: Record<string, true> = {};
+  for (var i = 0; i < nodes.length; i++) {
+    var n = nodes[i];
+    if (!n || !n.gestalt) continue;
+    if (n.game_type === 'TokenPerp') db[n.gestalt] = Number(n.instance_data?.amount) || 0;
+    else if (n.game_type === 'CityPerp') cities[n.gestalt] = true;
+  }
+
+  var sum = 0;
+  for (var c = 0; c < consumed.length; c++) {
+    var t = consumed[c];
+    if (t && t.gestalt) sum += ((db[t.gestalt] || 0) * (t.amount || 0)) / 10000;
+  }
+
+  var dbFill = 0;
+  var profiles = gv.profiles_value || 0;
+  for (var og in ruleset.tokens) {
+    var city = ruleset.tokens[og]?.type_data?.origin_gestalt;
+    if (typeof city !== 'string' || !cities[city]) continue;
+    var cityMax = Number(ruleset.perps[city]?.type_data?.profiles_max) || 0;
+    if (cityMax > 0) dbFill += (((db[og] || 0) / 100) * profiles) / cityMax;
+  }
+
+  var karmaFactor = Math.min(1, ((gv.karma_value || 0) + 100) / 200 + 0.5);
+  var amount = (sum * dbFill) ** 0.6;
+  return Math.trunc(
+    karmaFactor * Math.round(incomeBase + amount * incomeBase * (incomeFactor / 1000))
+  );
 }
 
 function _getVariatedAmount(baseAmount: number, ts: number, path: string): number {
@@ -452,7 +594,7 @@ export function getSessionLocale(): Promise<{ result: Locale }> {
  * calling location.reload() after this resolves.
  * Invalid locale codes are silently ignored (result still echoes the code).
  */
-export function setLocale(localeCode: string): Promise<{ result: string }> {
+function _setLocale(localeCode: string): Promise<{ result: string }> {
   if (localeCode !== 'de' && localeCode !== 'en') {
     return Promise.resolve({ result: localeCode });
   }
@@ -565,12 +707,17 @@ export function importSave(): Promise<{ result: ImportSaveResult }> {
         // Promise.
         var sent = wx.sendUpdate(
           {
-            payload: _mkDelta(state.addr, 'importSave', [], {
-              state: snapshot,
-              // Mirror game_values at the top level so the peer aggregator
-              // refreshes this player's leaderboard row from the imported save.
-              game_values: snapshot.game_values,
-            }),
+            // Sent directly, not through _persistDelta (see below), so
+            // number it here.
+            payload: Object.assign(
+              _mkDelta(state.addr, 'importSave', [], {
+                state: snapshot,
+                // Mirror game_values at the top level so the peer aggregator
+                // refreshes this player's leaderboard row from the imported save.
+                game_values: snapshot.game_values,
+              }),
+              { seq: _nextSeq() }
+            ),
             info: _t('save imported chat info', name),
           },
           ''
@@ -593,7 +740,7 @@ export function importSave(): Promise<{ result: ImportSaveResult }> {
  * (Game.js:1876), and schedules event emission for any charges that
  * completed during the away window.
  */
-export function loadGame(): Promise<{ result: ReturnType<typeof _buildLoadGameResponse> }> {
+function _loadGame(): Promise<{ result: ReturnType<typeof _buildLoadGameResponse> }> {
   var state = getState();
   var now = clockNow();
 
@@ -1006,7 +1153,7 @@ function validateDisplayName(name: unknown): name is string {
  * emits a delta so the change survives a reload.
  * Returns {} on success or {error: 0} on bad input / {error: 1} on internal fault.
  */
-export function setDisplayName(
+function _setDisplayName(
   dname: unknown
 ): Promise<{ result: Record<string, never> | { error: 0 | 1 } }> {
   if (!validateDisplayName(dname)) {
@@ -1031,7 +1178,7 @@ export function setDisplayName(
  * Emits one delta covering all entries.  Always returns {result: 1} even when
  * some paths are not found (matches original server behaviour: Game.js:981).
  */
-export function setPerpCoordinates(updates: unknown): Promise<{ result: 1 }> {
+function _setPerpCoordinates(updates: unknown): Promise<{ result: 1 }> {
   if (!Array.isArray(updates) || updates.length === 0) {
     return Promise.resolve({ result: 1 });
   }
@@ -1056,7 +1203,7 @@ export function setPerpCoordinates(updates: unknown): Promise<{ result: 1 }> {
  * Looks up the karmalauter in the ruleset, validates cash, applies increments,
  * and returns {game_values, [levelup]}.  No missions payload (handler-map.md).
  */
-export function buyKarma(
+function _buyKarma(
   karmalauterGestalt: string
 ): Promise<{ result: { error: number } | { game_values: GameValues; levelup?: boolean } }> {
   var state = getState();
@@ -1356,7 +1503,7 @@ function _applyLevelUp(gv: GameValues, newLevelNum: number): GameValues {
  * Errors: 0 = node/type not found, 1 = slot occupied, 3 = insufficient cash.
  * Returns: { node, game_values, levelup }
  */
-export function buyPowerup(
+function _buyPowerup(
   perpPath: string,
   slot: number,
   gestalt: string
@@ -1471,7 +1618,7 @@ export function buyPowerup(
  * Errors: 0 = node/type not found, 1 = slot not occupied.
  * Returns: { node, game_values, levelup }
  */
-export function sellPowerup(
+function _sellPowerup(
   perpPath: string,
   slot: number,
   gestalt: string
@@ -1571,7 +1718,7 @@ export function sellPowerup(
  * Errors: 0 = node/type not found, 2 = would exceed max slots, 3 = no cash.
  * Returns: { node, game_values, levelup }
  */
-export function buySlots(
+function _buySlots(
   perpPath: string,
   slotType: string,
   num: number | string
@@ -1662,7 +1809,7 @@ interface BuyPerpPayload {
   profile_set?: BuyPerpProfileSetPayload;
 }
 
-export function buyPerp(
+function _buyPerp(
   parentPath: string,
   gestalt: string
 ): Promise<{ result: { error: number } | BuyPerpPayload }> {
@@ -1684,9 +1831,9 @@ export function buyPerp(
     return Promise.resolve({ result: { error: 1 } });
   }
 
-  // Roots ("Imperium", "Database") are always valid.  Other paths are checked
-  // against state.nodes; if not found we still allow the call (single-tenant,
-  // client already guards this) so that pre-loaded seed nodes don't block buys.
+  // Roots ("Imperium", "Database") are always valid.  Any other parent must
+  // be in state.nodes: an unknown parent would skip the provided_perps,
+  // required_providers and ProxyPerp slot checks below.
   var parentNode: GameNode | null = null;
   if (parentPath !== 'Imperium' && parentPath !== 'Database') {
     var nodes = state.nodes || [];
@@ -1697,6 +1844,7 @@ export function buyPerp(
         break;
       }
     }
+    if (!parentNode) return Promise.resolve({ result: { error: 1 } });
   }
 
   // Only validate provided_perps when we can resolve the parent's type definition.
@@ -1960,19 +2108,6 @@ function _seedMissionGoals(state: LocalState): LocalState {
   return Object.assign({}, state, { mission_goals: repairedGoals });
 }
 
-// gestalt → instance_data.amount for every TokenPerp node, mirroring
-// the GameRoot.DBTokens map the UI keys upgrade math against.
-function _buildTokenMap(nodes: GameNode[] | undefined): Record<string, number> {
-  var out: Record<string, number> = {};
-  (nodes || []).forEach(function (n) {
-    if (n.game_type === 'TokenPerp' && n.gestalt && n.instance_data) {
-      var amt = (n.instance_data as NodeInstanceData).amount;
-      out[n.gestalt] = typeof amt === 'number' ? amt : 0;
-    }
-  });
-  return out;
-}
-
 // current_amount math mirrors TokenPerp.setAmount → DBTokensAbsolute
 // (Game.js:5439) so the LocalEngine and UI agree on completion.
 function _advanceIntegrateProfilesMissions(
@@ -1986,7 +2121,7 @@ function _advanceIntegrateProfilesMissions(
     return { missions: null, mission_goals: goals, active_missions: activeMissions };
   }
 
-  var amountByGestalt = _buildTokenMap(nodes);
+  var amountByGestalt = buildTokenMap(nodes);
 
   var changed = false;
   var updatedGoals = goals.map(function (goal) {
@@ -2444,7 +2579,7 @@ function _mergeUpgradeShare(base: number, share: number, p: number, pmax: number
   return Math.min(100, (merged * number) / p);
 }
 
-export function chargePerp(
+function _chargePerp(
   path: string
 ): Promise<{ result: { error: number } | Record<string, unknown> }> {
   var rawState = getState();
@@ -2520,7 +2655,7 @@ export function chargePerp(
   // analyzed". Other perp types never read this, so skip the work.
   var lastUpgradeData: UpgradeValuesShape | undefined =
     node.game_type === 'TokenPerp'
-      ? { profiles_value: gv.profiles_value || 0, token_map: _buildTokenMap(nodes) }
+      ? { profiles_value: gv.profiles_value || 0, token_map: buildTokenMap(nodes) }
       : undefined;
 
   var chargeResult: {
@@ -2528,10 +2663,13 @@ export function chargePerp(
     last_upgrade_data?: UpgradeValuesShape;
     tokens_map?: Record<string, { amount: number }>;
   } = {
-    // TokenPerps charge an upgrade increment instead of a collect amount.
+    // TokenPerps charge an upgrade increment instead of a collect amount;
+    // clients are paid by DB fill and karma (dd_app CollectableClient).
     amount: lastUpgradeData
       ? _tokenUpgradeIncrement(typeData, instanceData, gv, nodes)
-      : _getVariatedAmount(baseAmount, now, path),
+      : node.game_type === 'ClientPerp'
+        ? _clientIncome(typeData, instanceData, nodes, gv, ruleset)
+        : _getVariatedAmount(baseAmount, now, path),
   };
   if (lastUpgradeData) chargeResult.last_upgrade_data = lastUpgradeData;
   if (node.game_type === 'ContactPerp' || node.game_type === 'ProjectPerp') {
@@ -2582,9 +2720,11 @@ export function chargePerp(
 
   _persistDelta(
     _mkDelta(state.addr, 'chargePerp', [path], {
-      chargeEntry: chargeEntry,
-      cashDelta: chargeCost,
-      xpInc: xpInc,
+      // The reducer rebuilds last_upgrade_data from the state it applies to
+      // (the same state this handler read), so the token map, which grows
+      // with the database, stays off the wire.  The local chargeEntry keeps
+      // it for the node_ready event below.
+      chargeEntry: Object.assign({}, chargeEntry, { result: { amount: chargeResult.amount } }),
       game_values: newGv,
       missions: chargeMissionResult.missions || null,
     })
@@ -2783,7 +2923,7 @@ interface TokenUpdate {
   amount: number;
 }
 
-export function collectPerp(
+function _collectPerp(
   gperpPath: string
 ): Promise<{ result: { error: number } | Record<string, unknown> }> {
   var state = getState();
@@ -3057,7 +3197,7 @@ interface ProfileSetView {
   karma_gain?: number;
 }
 
-export function integrateCollected(
+function _integrateCollected(
   collectId: string
 ): Promise<{ result: { error: number } | Record<string, unknown> }> {
   var rawState = getState();
@@ -3084,8 +3224,19 @@ export function integrateCollected(
   var profilesIncrement = ps.profiles_value || 0;
 
   var integratedIds = state.integrated_ids || {};
-  var dup = integratedIds[collectId] ? profilesIncrement : 0;
-  var increment = integratedIds[collectId] ? 0 : profilesIncrement;
+  // profiles_max is the population of the player's cities.  Like dd_app's
+  // Database.merge (new_number = min(maximum, number + increment)), only the
+  // profiles that fit count; the rest are dups.  An over-cap save (from
+  // before the cap) comes back down to profiles_max.
+  var oldProfiles = state.game_values.profiles_value || 0;
+  var profilesMax = state.game_values.profiles_max;
+  var profilesCap = typeof profilesMax === 'number' ? profilesMax : Number.POSITIVE_INFINITY;
+  var newProfiles = Math.min(
+    profilesCap,
+    oldProfiles + (integratedIds[collectId] ? 0 : profilesIncrement)
+  );
+  var increment = Math.max(0, newProfiles - oldProfiles);
+  var dup = profilesIncrement - increment;
   var newIntegratedIds = Object.assign({}, integratedIds, { [collectId]: true });
 
   // Production integrate rewards (xp / cash / karma) come from mission rewards,
@@ -3103,7 +3254,7 @@ export function integrateCollected(
   var newGv: GameValues = Object.assign({}, state.game_values, {
     xp_value: (state.game_values.xp_value || 0) + xpGain,
     karma_value: Math.max(-100, Math.min(100, (state.game_values.karma_value || 0) + karmaGain)),
-    profiles_value: (state.game_values.profiles_value || 0) + increment,
+    profiles_value: newProfiles,
     ap_snapshot: Math.max(0, (state.game_values.ap_snapshot || 0) - 1),
   });
 
@@ -3199,13 +3350,19 @@ export function integrateCollected(
     active_missions: missionResult.active_missions,
   });
 
-  // Persist delta for webxdc replay; result carries full state for the reducer.
+  // Persist delta for webxdc replay.  Only each touched token's new share
+  // goes on the wire (absolute, so a replayed or repeated delta lands the
+  // same); sending whole nodes made this update grow with tokens × tokens.
+  var shares: Record<string, number> = {};
+  updatedNodes.forEach(function (u) {
+    if (u.gestalt) shares[u.gestalt] = (u.instance_data as NodeInstanceData).amount || 0;
+  });
   _persistDelta(
     _mkDelta(state.addr, 'integrateCollected', [collectId], {
       increment: increment,
       dup: dup,
       game_values: newGv,
-      nodes: updatedNodes,
+      shares: shares,
       missions: missionResult.missions,
     })
   );
@@ -3260,7 +3417,7 @@ export function integrateCollected(
 // the briefing popup for a given mission so we don't re-open it on reload.
 // ---------------------------------------------------------------------------
 
-export function markTokenSeen(gestalt: unknown): Promise<{ result: { error: 0 } | { ok: true } }> {
+function _markTokenSeen(gestalt: unknown): Promise<{ result: { error: 0 } | { ok: true } }> {
   if (typeof gestalt !== 'string' || !gestalt) {
     return Promise.resolve({ result: { error: 0 } });
   }
@@ -3273,7 +3430,7 @@ export function markTokenSeen(gestalt: unknown): Promise<{ result: { error: 0 } 
   return Promise.resolve({ result: { ok: true } });
 }
 
-export function dismissMissionBriefing(
+function _dismissMissionBriefing(
   gestalt: unknown
 ): Promise<{ result: { error: 0 } | { ok: true } }> {
   if (typeof gestalt !== 'string' || !gestalt) {
@@ -3291,7 +3448,7 @@ export function dismissMissionBriefing(
 // On-demand counterpart of the loadGame repair. Called when the player
 // opens the Missions tab. Returns { repaired: false } when nothing was
 // stuck so the caller can skip rerendering.
-export function recheckMissions(): Promise<{
+function _recheckMissions(): Promise<{
   result:
     | { repaired: false }
     | { repaired: true; missions: MissionUpdate; game_values: GameValues; levelup: boolean };
@@ -3326,6 +3483,23 @@ export function recheckMissions(): Promise<{
     },
   });
 }
+
+// State-changing handlers, serialized (see _serialized above).
+export var setLocale = _serialized(_setLocale);
+export var loadGame = _serialized(_loadGame);
+export var setDisplayName = _serialized(_setDisplayName);
+export var setPerpCoordinates = _serialized(_setPerpCoordinates);
+export var buyKarma = _serialized(_buyKarma);
+export var buyPowerup = _serialized(_buyPowerup);
+export var sellPowerup = _serialized(_sellPowerup);
+export var buySlots = _serialized(_buySlots);
+export var buyPerp = _serialized(_buyPerp);
+export var chargePerp = _serialized(_chargePerp);
+export var collectPerp = _serialized(_collectPerp);
+export var integrateCollected = _serialized(_integrateCollected);
+export var markTokenSeen = _serialized(_markTokenSeen);
+export var dismissMissionBriefing = _serialized(_dismissMissionBriefing);
+export var recheckMissions = _serialized(_recheckMissions);
 
 // ---------------------------------------------------------------------------
 // Default export — object consumed by app.js via require('LocalEngine').
