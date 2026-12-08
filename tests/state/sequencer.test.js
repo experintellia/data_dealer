@@ -66,11 +66,29 @@ describe('reordered updates', () => {
     expect(seqr.report()).toEqual({ gaps: 0, late: 0, forks: 0, held: 0 });
   });
 
-  it('applies a re-delivered update again without calling it a fork', () => {
+  it('ignores a re-delivered update, even much later, without calling it a fork', () => {
+    // Applying it again would put its (older) snapshot back over newer ones.
     seqr.receive(d(1));
     seqr.receive(d(1));
-    expect(applied).toEqual(['id1', 'id1']);
+    seqr.receive(d(2));
+    seqr.receive(d(3));
+    seqr.receive(d(2));
+    expect(applied).toEqual(['id1', 'id2', 'id3']);
     expect(seqr.report().forks).toBe(0);
+  });
+
+  it('ignores a re-delivered update that is still held', () => {
+    seqr.receive(d(1));
+    seqr.receive(d(3));
+    seqr.receive(d(3));
+    seqr.receive(d(2));
+    expect(applied).toEqual(['id1', 'id2', 'id3']);
+  });
+
+  it('still applies a re-delivered update without an id (it cannot be told apart)', () => {
+    seqr.receive(d(1, null));
+    seqr.receive(d(1, null));
+    expect(applied).toHaveLength(2);
   });
 });
 
@@ -101,6 +119,23 @@ describe('lost updates', () => {
     seqr.receive(d(2));
     expect(applied).toEqual(['id1', 'id3', 'id2']);
     expect(seqr.report()).toMatchObject({ gaps: 1, late: 1, forks: 0 });
+  });
+
+  it('hands a late update to onLate instead of applying it on top of newer ones', () => {
+    const late = [];
+    const s2 = createSequencer(ME, (p) => applied.push(p.id), {
+      onLate: (p) => late.push(p.id),
+    });
+    s2.receive(d(1));
+    s2.receive(d(3));
+    s2.flush();
+    s2.receive(d(2));
+    expect(applied).toEqual(['id1', 'id3']);
+    expect(late).toEqual(['id2']);
+    expect(s2.report()).toMatchObject({ gaps: 1, late: 1, forks: 0 });
+    // It is remembered: a re-delivery of it is ignored like any other.
+    s2.receive(d(2));
+    expect(late).toEqual(['id2']);
   });
 
   it('keeps applying in order after a gap was given up', () => {

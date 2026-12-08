@@ -14,7 +14,10 @@
 //   - held updates are released in seq order after GAP_TIMEOUT_MS, or when
 //     flush() is called (boot.ts does at the end of replay), so a lost update
 //     can never stall the game;
-//   - an update for a slot already given up is still applied ("late");
+//   - an update for a slot already given up ("late") goes to onLate, where
+//     boot.ts rebuilds the state in seq order (applied on top, its older
+//     snapshot would overwrite newer values);
+//   - the same update delivered again (same id) is ignored;
 //   - two different updates with the same seq are a "fork": the player acted
 //     on two devices at once.  Both are applied; the later snapshot wins,
 //     which is today's behaviour, but now it is detected and reported.
@@ -47,7 +50,14 @@ export interface SequencerOptions {
   lastSeq?: number | (() => number);
   /** Called once per detected issue. */
   onIssue?: (kind: SyncIssue, seq: number) => void;
+  /** Called, instead of `apply`, with an update that arrives after its slot
+   *  was given up.  Applying it on top would put its older snapshot over
+   *  newer ones; boot.ts rebuilds the state in seq order instead.  Without
+   *  it the late update is applied as it comes. */
+  onLate?: (payload: unknown) => void;
   timeoutMs?: number;
+  /** Never release held updates on a timer, only on flush() (rebuilds). */
+  noTimer?: boolean;
 }
 
 export interface Sequencer {
@@ -87,6 +97,7 @@ export function createSequencer(
   let high = external(); // highest seq applied (or given up on)
   const held = new Map<number, Seqd[]>(); // seq → updates in arrival order
   const seen = new Map<number, unknown>(); // seq → id of the update applied there
+  const ids = new Set<string>(); // ids of updates applied or held, for re-deliveries
   const counts = { gaps: 0, late: 0, forks: 0 };
   let timer: ReturnType<typeof setTimeout> | null = null;
 
@@ -115,6 +126,15 @@ export function createSequencer(
     }
   }
 
+  function noteId(u: Seqd): void {
+    if (typeof u.id !== 'string') return;
+    ids.add(u.id);
+    if (ids.size > MAX_REMEMBERED) {
+      const oldest = ids.values().next().value;
+      if (oldest !== undefined) ids.delete(oldest);
+    }
+  }
+
   function applyOne(u: Seqd): void {
     remember(u);
     if (u.seq > high) high = u.seq;
@@ -140,7 +160,7 @@ export function createSequencer(
   }
 
   function startTimer(): void {
-    if (timer !== null || typeof setTimeout !== 'function') return;
+    if (opts.noTimer || timer !== null || typeof setTimeout !== 'function') return;
     timer = setTimeout(function () {
       timer = null;
       flush();
@@ -164,13 +184,30 @@ export function createSequencer(
       apply(payload);
       return;
     }
+    // The same update again (the messenger re-delivered it): ignore it.
+    // Applying it would put its snapshot back over newer ones.  Updates from
+    // before #385 carry no id and can't be told apart; they still apply.
+    if (typeof u.id === 'string' && ids.has(u.id)) return;
+    noteId(u);
     const ext = external();
     if (ext > high) high = ext;
     if (u.seq <= high) {
-      // Its slot is filled (a twin = fork, or the same update again) or was
-      // given up on (late).  Either way apply it: reducers are idempotent on
-      // re-delivery, and dropping a late buy would lose the perp for good.
-      if (!seen.has(u.seq)) issue('late', u.seq);
+      if (!seen.has(u.seq)) {
+        // Its slot was given up on (late).  Applying it on top would put its
+        // older snapshot over newer ones; onLate rebuilds in seq order.
+        // Dropping it is no option either: a late buy would be lost for good.
+        issue('late', u.seq);
+        if (opts.onLate) {
+          remember(u);
+          try {
+            opts.onLate(u.payload);
+          } catch (err) {
+            console.error('sequencer: onLate failed', err);
+          }
+          return;
+        }
+      }
+      // A twin of an applied seq (fork), or a late update without onLate.
       applyOne(u);
       return;
     }
