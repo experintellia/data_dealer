@@ -97,11 +97,10 @@ export function debounce<F extends (...args: never[]) => void>(
 }
 
 // ── template-engine collection helpers ─────────────────────────────────────
-//   Tiny shims for the four underscore collection functions still
-//   reached via `_.foo(...)` from inside view templates: `each`,
-//   `range`, `contains`, `filter`. Kept narrow on purpose — templates
-//   pass plain arrays / records, never the chained / wrapped values
-//   underscore's full surface supports.
+//   Tiny shim for the one underscore collection function still
+//   reached via `_.each(...)` from inside view templates. Kept narrow
+//   on purpose — templates pass plain arrays / records, never the
+//   chained / wrapped values underscore's full surface supports.
 
 function each<T>(
   coll: readonly T[] | Record<string, T> | null | undefined,
@@ -113,30 +112,6 @@ function each<T>(
   } else {
     for (const k of Object.keys(coll)) fn((coll as Record<string, T>)[k] as T, k);
   }
-}
-
-function range(start: number, stop?: number, step = 1): number[] {
-  let s = start;
-  let e = stop;
-  if (e === undefined) {
-    e = s;
-    s = 0;
-  }
-  const out: number[] = [];
-  if (step > 0) {
-    for (let i = s; i < e; i += step) out.push(i);
-  } else {
-    for (let i = s; i > e; i += step) out.push(i);
-  }
-  return out;
-}
-
-function contains<T>(arr: readonly T[] | null | undefined, val: T): boolean {
-  return !!arr && arr.indexOf(val) !== -1;
-}
-
-function filter<T>(arr: readonly T[] | null | undefined, pred: (v: T) => boolean): T[] {
-  return arr ? arr.filter(pred) : [];
 }
 
 // ── template helper namespace ──────────────────────────────────────────────
@@ -162,9 +137,6 @@ export interface TemplateHelpers {
   crlf2html: typeof crlf2html;
   sprintf: typeof sprintf;
   each: typeof each;
-  range: typeof range;
-  contains: typeof contains;
-  filter: typeof filter;
   // Late-bound — registered by app.ts / Render.ts at startup. Templates
   // never run before both have populated their entries.
   renderView: (viewName: string, data?: unknown) => string;
@@ -194,9 +166,6 @@ export const templateHelpers: TemplateHelpers = {
   crlf2html,
   sprintf,
   each,
-  range,
-  contains,
-  filter,
   renderView: _missingHelper('renderView'),
   game: _missingHelper('game') as () => unknown,
   RenderSprite: _missingHelper('RenderSprite'),
