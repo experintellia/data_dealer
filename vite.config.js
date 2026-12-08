@@ -115,20 +115,25 @@ function readWebxdcStub() {
 
 // Serve the @webxdc/vite-plugins simulator with an explicit Content-Type so
 // strict-MIME environments (GitHub Codespaces reverse proxy) don't block it.
+// Also under `vite preview`, which tools/serve-xdc.mjs uses to serve an
+// unpacked .xdc for the e2e suite.
 function mockWebxdc() {
   const src = readWebxdcStub();
+  /** @param {import('vite').ViteDevServer | import('vite').PreviewServer} server */
+  const serveStub = (server) => {
+    server.middlewares.use((req, res, next) => {
+      if (req.url === '/webxdc.js') {
+        res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8' });
+        res.end(src);
+      } else {
+        next();
+      }
+    });
+  };
   return {
     name: 'webxdc-mock',
-    configureServer(server) {
-      server.middlewares.use((req, res, next) => {
-        if (req.url === '/webxdc.js') {
-          res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8' });
-          res.end(src);
-        } else {
-          next();
-        }
-      });
-    },
+    configureServer: serveStub,
+    configurePreviewServer: serveStub,
   };
 }
 
