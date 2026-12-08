@@ -1877,8 +1877,10 @@ function _buyPerp(
     var tokList = typeData.tokens || [];
     for (var ti = 0; ti < tokList.length; ti++) {
       var tk = tokList[ti];
-      if (tk && typeof tk.gestalt === 'string') {
-        tokensMap[tk.gestalt] = { amount: tk.amount || 0 };
+      // Skip locked data points (amount 0 until an upgrade unlocks them), as
+      // dd_app chargecollect.getTokensMap does; collectPerp already does too.
+      if (tk && typeof tk.gestalt === 'string' && (tk.amount || 0) > 0) {
+        tokensMap[tk.gestalt] = { amount: tk.amount as number };
       }
     }
     var profilesValue: number =
