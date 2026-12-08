@@ -384,10 +384,32 @@ function triggerAchievement(
 // Each delta gets a random id, and the echo waiter is registered before the
 // send, so the _serialized wrapper below can hold the handler's promise (and
 // the next state-changing handler) until the listener has applied it.
+// Update counters sent but not yet echoed.  state.last_seq only moves on the
+// echo, so a handler that sends two updates before its echoes would
+// otherwise number both the same.
+var _seqsInFlight = new Set<number>();
+
+function _nextSeq(): number {
+  return Math.max(getState()?.last_seq || 0, ..._seqsInFlight) + 1;
+}
+
 function _persistDelta(delta: Delta): void {
   if (typeof webxdc !== 'undefined' && webxdc) {
     if (!delta.id) delta.id = _newDeltaId();
+    var seq: number | undefined;
+    if (delta.seq === undefined) {
+      seq = _nextSeq();
+      delta.seq = seq;
+      _seqsInFlight.add(seq);
+    }
     var echoed = expectEcho(delta.id);
+    if (seq !== undefined) {
+      var sent = seq;
+      var settle = function (): void {
+        _seqsInFlight.delete(sent);
+      };
+      echoed.then(settle, settle);
+    }
     if (_echoesOfCurrentCall) _echoesOfCurrentCall.push(echoed);
     webxdc.sendUpdate({ payload: delta }, '');
   }
@@ -467,6 +489,62 @@ function _seededRand(seed: number): number {
   var s = seed >>> 0;
   s = (Math.imul(1664525, s) + 1013904223) >>> 0;
   return s / 0xffffffff;
+}
+
+/**
+ * A ClientPerp's payout, ported from dd_app CollectableClient
+ * (chargecollect.py getPerpChargeData).  The client popup shows the same
+ * formula (ClientPerp.getIncome), so the player is paid what they were shown:
+ *   karma × round(income_base + (Σ db[token]·amount/10000 × dbFill)^0.6
+ *                               × income_base × income_factor/1000)
+ * db[token] is the Database share (%) of each consumed data point.  dbFill
+ * sums, over owned cities, the city's origin-token share × profiles_value /
+ * the city's profiles_max.  karma = min(1, (karma + 100)/200 + 0.5).
+ */
+function _clientIncome(
+  typeData: PerpTypeData,
+  instanceData: NodeInstanceData,
+  nodes: GameNode[],
+  gv: GameValues,
+  ruleset: Ruleset
+): number {
+  var pick = function (key: string): unknown {
+    var inst = (instanceData as Record<string, unknown>)[key];
+    return inst !== undefined ? inst : (typeData as Record<string, unknown>)[key];
+  };
+  var incomeBase = Number(pick('income_base')) || 0;
+  var incomeFactor = Number(pick('income_factor')) || 0;
+  var consumed = (pick('consumed_tokens') || []) as Array<{ gestalt?: string; amount?: number }>;
+
+  var db: Record<string, number> = {};
+  var cities: Record<string, true> = {};
+  for (var i = 0; i < nodes.length; i++) {
+    var n = nodes[i];
+    if (!n || !n.gestalt) continue;
+    if (n.game_type === 'TokenPerp') db[n.gestalt] = Number(n.instance_data?.amount) || 0;
+    else if (n.game_type === 'CityPerp') cities[n.gestalt] = true;
+  }
+
+  var sum = 0;
+  for (var c = 0; c < consumed.length; c++) {
+    var t = consumed[c];
+    if (t && t.gestalt) sum += ((db[t.gestalt] || 0) * (t.amount || 0)) / 10000;
+  }
+
+  var dbFill = 0;
+  var profiles = gv.profiles_value || 0;
+  for (var og in ruleset.tokens) {
+    var city = ruleset.tokens[og]?.type_data?.origin_gestalt;
+    if (typeof city !== 'string' || !cities[city]) continue;
+    var cityMax = Number(ruleset.perps[city]?.type_data?.profiles_max) || 0;
+    if (cityMax > 0) dbFill += (((db[og] || 0) / 100) * profiles) / cityMax;
+  }
+
+  var karmaFactor = Math.min(1, ((gv.karma_value || 0) + 100) / 200 + 0.5);
+  var amount = (sum * dbFill) ** 0.6;
+  return Math.trunc(
+    karmaFactor * Math.round(incomeBase + amount * incomeBase * (incomeFactor / 1000))
+  );
 }
 
 function _getVariatedAmount(baseAmount: number, ts: number, path: string): number {
@@ -629,12 +707,17 @@ export function importSave(): Promise<{ result: ImportSaveResult }> {
         // Promise.
         var sent = wx.sendUpdate(
           {
-            payload: _mkDelta(state.addr, 'importSave', [], {
-              state: snapshot,
-              // Mirror game_values at the top level so the peer aggregator
-              // refreshes this player's leaderboard row from the imported save.
-              game_values: snapshot.game_values,
-            }),
+            // Sent directly, not through _persistDelta (see below), so
+            // number it here.
+            payload: Object.assign(
+              _mkDelta(state.addr, 'importSave', [], {
+                state: snapshot,
+                // Mirror game_values at the top level so the peer aggregator
+                // refreshes this player's leaderboard row from the imported save.
+                game_values: snapshot.game_values,
+              }),
+              { seq: _nextSeq() }
+            ),
             info: _t('save imported chat info', name),
           },
           ''
@@ -2449,7 +2532,10 @@ function _chargePerp(
       : undefined;
 
   var chargeResult: { amount: number; last_upgrade_data?: UpgradeValuesShape } = {
-    amount: _getVariatedAmount(baseAmount, now, path),
+    amount:
+      node.game_type === 'ClientPerp'
+        ? _clientIncome(typeData, instanceData, nodes, gv, ruleset)
+        : _getVariatedAmount(baseAmount, now, path),
   };
   if (lastUpgradeData) chargeResult.last_upgrade_data = lastUpgradeData;
 
@@ -3004,8 +3090,19 @@ function _integrateCollected(
   var profilesIncrement = ps.profiles_value || 0;
 
   var integratedIds = state.integrated_ids || {};
-  var dup = integratedIds[collectId] ? profilesIncrement : 0;
-  var increment = integratedIds[collectId] ? 0 : profilesIncrement;
+  // profiles_max is the population of the player's cities.  Like dd_app's
+  // Database.merge (new_number = min(maximum, number + increment)), only the
+  // profiles that fit count; the rest are dups.  An over-cap save (from
+  // before the cap) comes back down to profiles_max.
+  var oldProfiles = state.game_values.profiles_value || 0;
+  var profilesMax = state.game_values.profiles_max;
+  var profilesCap = typeof profilesMax === 'number' ? profilesMax : Number.POSITIVE_INFINITY;
+  var newProfiles = Math.min(
+    profilesCap,
+    oldProfiles + (integratedIds[collectId] ? 0 : profilesIncrement)
+  );
+  var increment = Math.max(0, newProfiles - oldProfiles);
+  var dup = profilesIncrement - increment;
   var newIntegratedIds = Object.assign({}, integratedIds, { [collectId]: true });
 
   // Production integrate rewards (xp / cash / karma) come from mission rewards,
@@ -3023,7 +3120,7 @@ function _integrateCollected(
   var newGv: GameValues = Object.assign({}, state.game_values, {
     xp_value: (state.game_values.xp_value || 0) + xpGain,
     karma_value: Math.max(-100, Math.min(100, (state.game_values.karma_value || 0) + karmaGain)),
-    profiles_value: (state.game_values.profiles_value || 0) + increment,
+    profiles_value: newProfiles,
     ap_snapshot: Math.max(0, (state.game_values.ap_snapshot || 0) - 1),
   });
 

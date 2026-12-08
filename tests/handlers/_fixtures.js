@@ -22,7 +22,9 @@ export function mkGv(overrides) {
       cash_value: 300,
       cash_spent: 0,
       profiles_value: 0,
-      profiles_max: 1,
+      // Room for every integrate in these fixtures; the profiles_max cap has
+      // its own tests (collect-integrate.test.js).
+      profiles_max: 1_000_000_000,
       ap_snapshot: 6,
       ap_update: FIXED_NOW,
       ap_inc_value: 1,

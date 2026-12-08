@@ -140,6 +140,8 @@ describe.each(SEEDS)('random session, seed %i', (seed) => {
     const expected = persistentView(live);
     for (const key of Object.keys(expected)) {
       if (key === 'peers') continue; // saves carry own progress only
+      // The update counter belongs to a chat's history, not to the save.
+      if (key === 'last_seq') continue;
       expect(restored[key], `seed ${seed}: ${key}`).toEqual(expected[key]);
     }
   });

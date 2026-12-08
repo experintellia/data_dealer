@@ -91,3 +91,32 @@ describe('_persistDelta — send-only, listener is the sole mutator', () => {
     expect(captured[0]).toEqual(sentDeltas()[0]);
   });
 });
+
+describe('_persistDelta — numbers every own update (seq)', () => {
+  // Peer leaderboard rows keep the update with the highest seq (state.ts),
+  // so every update a player sends carries the next number after the
+  // highest one already applied for them (state.last_seq).
+  beforeEach(async () => {
+    await installWebxdc();
+    setOverride(FIXED_NOW);
+  });
+  afterEach(() => {
+    clearOverride();
+    uninstallWebxdc();
+  });
+
+  it('sends 1, 2, 3 … and the listener records the last one', async () => {
+    setState(mkKarmaState());
+    await buyKarma('karma001');
+    await buyKarma('karma001');
+    const seqs = sentDeltas().map((d) => d.seq);
+    expect(seqs).toEqual([1, 2]);
+    expect(getState().last_seq).toBe(2);
+  });
+
+  it('continues after the highest number already in the history', async () => {
+    setState(Object.assign(mkKarmaState(), { last_seq: 41 }));
+    await buyKarma('karma001');
+    expect(sentDeltas().map((d) => d.seq)).toEqual([42]);
+  });
+});
