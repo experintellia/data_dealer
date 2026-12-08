@@ -17,12 +17,14 @@ permissions:
 jobs:
   update:
     name: Re-render and commit baselines
-    if: github.ref != 'refs/heads/master'
+    # Branches only: master takes PRs, and a tag checkout cannot be pushed.
+    if: startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/master'
     runs-on: ubuntu-latest
     # Same image (tag included) as the playwright job in test.yml.
     container:
       image: mcr.microsoft.com/playwright:v1.56.1-noble
-      options: --user 1001
+      # --ipc=host: Chromium needs more shared memory than Docker's 64 MB default.
+      options: --user 1001 --ipc=host
 
     steps:
       - uses: actions/checkout@v4
@@ -45,7 +47,7 @@ jobs:
       - name: Re-render the baselines
         env:
           E2E_XDC: data-dealer-hq.xdc
-        run: pnpm test:e2e tests/e2e/dialog-screenshots.spec.ts --update-snapshots
+        run: pnpm test:e2e tests/e2e/dialog-screenshots.spec.ts --update-snapshots=all
 
       - name: Commit changed baselines
         run: |

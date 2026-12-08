@@ -213,7 +213,8 @@ jobs:
     # checks that.
     container:
       image: mcr.microsoft.com/playwright:v1.56.1-noble
-      options: --user 1001
+      # --ipc=host: Chromium needs more shared memory than Docker's 64 MB default.
+      options: --user 1001 --ipc=host
     permissions:
       pull-requests: write
 

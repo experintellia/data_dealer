@@ -52,7 +52,7 @@ can do the same locally on Linux:
 pnpm build
 docker run --rm --ipc=host -v "$PWD":"$PWD" -w "$PWD" -e E2E_XDC=data-dealer-hq.xdc \
   mcr.microsoft.com/playwright:v1.56.1-noble \
-  npx playwright test tests/e2e/dialog-screenshots.spec.ts --update-snapshots
+  npx playwright test tests/e2e/dialog-screenshots.spec.ts --update-snapshots=all
 ```
 
 When upgrading `@playwright/test`, change the image tag in both workflows to

@@ -188,8 +188,10 @@ function bundleEsmDev() {
   const entry = preactDebug ? 'scripts/esm-entry-debug.js' : 'scripts/esm-entry.js';
   let bundleSrc = null;
   let buildPromise = null;
-  // The project root as Vite resolved it (set in configResolved).
+  // The project root and logger as Vite resolved them (set in configResolved).
   let root = process.cwd();
+  /** @type {import('vite').Logger | undefined} */
+  let logger;
   // A source changed while a build was running: that build may have read the
   // old file, so build once more when it settles.
   let staleWhileBuilding = false;
@@ -234,7 +236,7 @@ function bundleEsmDev() {
         if (staleWhileBuilding) {
           staleWhileBuilding = false;
           rebuild().catch((err) =>
-            console.error(`[esm-bundle-dev] rebuild failed: ${err.message}`)
+            logger?.error(`[esm-bundle-dev] rebuild failed: ${err.message}`)
           );
         }
       }
@@ -247,6 +249,7 @@ function bundleEsmDev() {
     apply: 'serve',
     configResolved(config) {
       root = config.root;
+      logger = config.logger;
     },
     async configureServer(server) {
       // Kick off the initial build but don't block listen() on it —
