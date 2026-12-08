@@ -148,6 +148,8 @@ export interface Delta {
   args?: any[];
   result?: any;
   ts?: number;
+  /** Random per-delta id; lets the sender wait for its own echo (boot.ts expectEcho). */
+  id?: string;
   /** Carried by setLocale deltas. */
   locale?: string;
 }

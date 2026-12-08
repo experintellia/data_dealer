@@ -13,15 +13,16 @@
  * async-echo mode so the echo arrives after sendUpdate returns, like in
  * Delta Chat.
  */
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   buyKarma,
   chargePerp,
   getRanking,
   integrateCollected,
   setEmitter,
+  setLocale,
 } from '../../scripts/LocalEngine.js';
-import { getState, setState } from '../../scripts/boot.js';
+import { ECHO_TIMEOUT_MS, getState, setState } from '../../scripts/boot.js';
 import { clearOverride, setOverride } from '../../scripts/clock.js';
 import { FIXED_NOW, mkNode, mkState } from './_fixtures.js';
 import {
@@ -157,5 +158,43 @@ describe('a handler resolves only after its echo', () => {
     expect(ranking).toHaveProperty('result');
     dropEchoes(false);
     void pending;
+  });
+});
+
+describe('an echo that never arrives', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('the handler resolves after the timeout and the next action runs', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    seed({ game_values: { cash_value: 500, ap_snapshot: 3 } });
+    dropEchoes();
+
+    let firstDone = false;
+    const first = chargePerp(PATH_A).then((r) => {
+      firstDone = true;
+      return r;
+    });
+    const second = chargePerp(PATH_B);
+    await vi.advanceTimersByTimeAsync(ECHO_TIMEOUT_MS - 1);
+    expect(firstDone).toBe(false);
+    expect(sentDeltas().filter((d) => d.op === 'chargePerp')).toHaveLength(1);
+
+    await vi.advanceTimersByTimeAsync(ECHO_TIMEOUT_MS + 1);
+    expect((await first).result.error).toBeUndefined();
+    await second;
+    expect(sentDeltas().filter((d) => d.op === 'chargePerp')).toHaveLength(2);
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+  });
+});
+
+describe('setLocale', () => {
+  it('resolves only after its update is applied, so the reload sees it', async () => {
+    seed({});
+    await setLocale('en');
+    expect(getState().locale).toBe('en');
   });
 });
