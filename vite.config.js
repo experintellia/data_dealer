@@ -1,5 +1,5 @@
 import { cpSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildXDC } from '@webxdc/vite-plugins';
 import { transform as esbuildTransform } from 'esbuild';
@@ -181,6 +181,16 @@ function pagesWebxdc() {
   };
 }
 
+// Everything esm-bundle.js is built from: the sources in scripts/ plus the
+// views/*.html, i18n/*.json and data/*.json it imports.  `.tsx` does not
+// end with `.ts`, so match the full set of JS/TS extensions.  Matched on the
+// path relative to the project root, so a checkout under some other
+// `scripts/` or `data/` directory does not match everything.
+const BUNDLE_SOURCE = /^(?:scripts\/.+\.[jt]sx?|(?:views|i18n|data)\/[^/]+\.(?:html|json))$/;
+function isBundleSource(root, file) {
+  return BUNDLE_SOURCE.test(relative(root, file).split(sep).join('/'));
+}
+
 // In dev (`vite`), `scripts/esm-bundle.js` doesn't exist as a source
 // file — it is only produced by `vite build`.  Index.html references
 // it as a `<script>` tag, so this plugin runs the same Rollup pipeline
@@ -197,14 +207,22 @@ function bundleEsmDev() {
   const entry = preactDebug ? 'scripts/esm-entry-debug.js' : 'scripts/esm-entry.js';
   let bundleSrc = null;
   let buildPromise = null;
+  // The project root as Vite resolved it (set in configResolved).
+  let root = process.cwd();
+  // A source changed while a build was running: that build may have read the
+  // old file, so build once more when it settles.
+  let staleWhileBuilding = false;
 
   function rebuild() {
-    if (buildPromise) return buildPromise;
+    if (buildPromise) {
+      staleWhileBuilding = true;
+      return buildPromise;
+    }
     buildPromise = (async () => {
       try {
         const result = await build({
           configFile: false,
-          root: process.cwd(),
+          root,
           logLevel: 'error',
           build: {
             write: false,
@@ -232,6 +250,12 @@ function bundleEsmDev() {
         bundleSrc = out ? out.code : null;
       } finally {
         buildPromise = null;
+        if (staleWhileBuilding) {
+          staleWhileBuilding = false;
+          rebuild().catch((err) =>
+            console.error(`[esm-bundle-dev] rebuild failed: ${err.message}`)
+          );
+        }
       }
     })();
     return buildPromise;
@@ -240,6 +264,9 @@ function bundleEsmDev() {
   return {
     name: 'esm-bundle-dev',
     apply: 'serve',
+    configResolved(config) {
+      root = config.root;
+    },
     async configureServer(server) {
       // Kick off the initial build but don't block listen() on it —
       // the middleware below returns 503 until bundleSrc is set, and
@@ -247,16 +274,15 @@ function bundleEsmDev() {
       rebuild().catch((err) => {
         server.config.logger.error('[esm-bundle-dev] initial build failed: ' + err.message);
       });
-      server.watcher.on('change', (file) => {
-        // `.tsx` does not end with `.ts`, so a bare `.endsWith('.ts')`
-        // silently skips every Preact component — match the full set of
-        // JS/TS source extensions esbuild compiles into the bundle.
-        if (file.includes('/scripts/') && /\.[jt]sx?$/.test(file)) {
+      // `add`/`unlink` too: app.ts picks up views/*.html with import.meta.glob.
+      const onSourceEvent = (file) => {
+        if (isBundleSource(root, file)) {
           rebuild().catch((err) => {
             server.config.logger.error('[esm-bundle-dev] rebuild failed: ' + err.message);
           });
         }
-      });
+      };
+      for (const event of ['change', 'add', 'unlink']) server.watcher.on(event, onSourceEvent);
       server.middlewares.use(async (req, res, next) => {
         if (req.url === '/scripts/esm-bundle.js' || req.url === '/scripts/esm-bundle.js?') {
           // First request after server start may race with the initial
