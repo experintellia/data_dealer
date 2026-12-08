@@ -284,10 +284,17 @@ export class RenderDecoratorNew extends RenderText implements DecoratorBase {
     }
     this.initUI();
     this.updateText();
+    this.draw();
+  }
+
+  /** updateText rewrites the element's HTML, and RenderText calls it again
+   *  to re-measure a label added while hidden: re-append the arrow each
+   *  time, or the re-measure wipes it. */
+  override updateText(text?: string): void {
+    super.updateText(text);
     if (this.arrow) {
       this.jdomelem.append('<br /><div class="DecoratorNewArrow"></div>');
     }
-    this.draw();
   }
 
   initUI(): void {
