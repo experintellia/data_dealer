@@ -1,8 +1,11 @@
-// Pointer-drag-to-scroll shared by PopupMenu (horizontal tab strip) and the
-// global popup scroll handler (vertical/horizontal grids).  Uses pointer
-// events so the game engine's native touchstart preventDefault() cannot
-// interfere — pointerdown fires before touchstart, so our capture-phase
-// document listener beats the game engine to the event.
+// Pointer-drag-to-scroll shared by PopupMenu (horizontal tab strip),
+// AboutPopup and the global popup scroll handler (vertical/horizontal
+// grids).  Mouse and pen only: a touch pans these `overflow:auto`
+// containers natively, which gives iOS/Android momentum.  A JS drag moves
+// the content exactly as far as the finger and stops dead on release, so
+// on an iPhone every flick halted after a few pixels.  (Native touch
+// panning needs the ViewMap's window-level touchmove to leave popup
+// gestures alone, see RenderViews.ts.)
 //
 // Why document-level listeners + no setPointerCapture:
 //   • setPointerCapture on a scrollable element (overflow-y:auto) during a
@@ -48,6 +51,8 @@ export function attachDragScroll(el: HTMLElement, axis: 'x' | 'y'): () => void {
 
   const onDown = (e: PointerEvent): void => {
     if (activeId !== -1) return;
+    // Touch scrolls natively (momentum included); see the header note.
+    if (e.pointerType === 'touch') return;
     // Nothing to scroll → never arm, so a wobbly tap isn't eaten as a drag.
     if (axis === 'x' ? el.scrollWidth <= el.clientWidth : el.scrollHeight <= el.clientHeight)
       return;
@@ -155,6 +160,8 @@ export function initGlobalPopupScrollDrag(): () => void {
 
   const onDown = (e: PointerEvent): void => {
     if (activeId !== -1) return;
+    // Touch scrolls natively (momentum included); see the header note.
+    if (e.pointerType === 'touch') return;
     // Only act inside a popup container.
     if (!(e.target as Element).closest?.('.PopupContainer')) return;
     const found = findScrollTarget(e.target as Element);
