@@ -130,6 +130,9 @@ export class RenderDragHandler {
     }
     this.listeners.length = 0;
     this.dragging = false;
+    // A node pressed in this gesture but not yet attached must not join
+    // a later one.
+    this.off('catchup');
   }
 
   on(event: string, func: (e: DragEventLike) => void): void {

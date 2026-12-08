@@ -36,6 +36,7 @@ type NodeDomEvent = JQueryRenderEvent;
 // to keep the TS variance check happy when callers narrow further).
 interface DragHandlerLike {
   scale: number;
+  dragging: boolean;
   domelem: Window;
   collisionNodes: OrderedSet<{ getPosition(): { x: number; y: number } }>;
   addListener(node: RenderNode): void;
@@ -611,6 +612,9 @@ export class RenderNode {
         if (!handler) return;
 
         this.dragDelay = window.setTimeout(() => {
+          // Released before the long-press delay, possibly outside this
+          // node (only the window saw the mouseup): no drag to join.
+          if (!handler.dragging) return;
           handler.addListener(this);
           this.cancelClick = true;
           handler.off('catchup');
