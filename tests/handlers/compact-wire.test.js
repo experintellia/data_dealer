@@ -7,7 +7,7 @@
  * stop sending it, and that the live state still matches what the old,
  * verbose shapes produced.
  */
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { chargePerp, integrateCollected, setEmitter } from '../../scripts/LocalEngine.js';
 import { getState, setState } from '../../scripts/boot.js';
 import { clearOverride, setOverride } from '../../scripts/clock.js';
@@ -17,11 +17,15 @@ import { installWebxdc, sentDeltas, uninstallWebxdc } from './_webxdc-harness.js
 const TOKENS = ['token001', 'token002', 'token003', 'token004', 'token005'];
 
 beforeEach(async () => {
+  // chargePerp arms a charge-ready timer; keep it from firing after teardown.
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   await installWebxdc();
   setOverride(FIXED_NOW);
   setEmitter(() => {});
 });
 afterEach(() => {
+  vi.clearAllTimers();
+  vi.useRealTimers();
   uninstallWebxdc();
   clearOverride();
   setEmitter(null);

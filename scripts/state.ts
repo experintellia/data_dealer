@@ -646,6 +646,67 @@ reducers.buyPerp = function buyPerpReducer(state, delta) {
   });
 };
 
+// TokenPerp gestalts as the ruleset names them.  Also keeps keys such as
+// '__proto__' or 'constructor' from an untrusted share map out of the tree.
+var TOKEN_GESTALT_RE = /^(?:token|origin|supertoken)\d+$/;
+
+/**
+ * gestalt → instance_data.amount for every TokenPerp node (0 when unset),
+ * mirroring the GameRoot.DBTokens map the UI keys upgrade math against.
+ */
+export function buildTokenMap(nodes: GameNode[] | undefined): Record<string, number> {
+  var out: Record<string, number> = {};
+  (nodes || []).forEach(function (n) {
+    if (n.game_type === 'TokenPerp' && n.gestalt && n.instance_data) {
+      var amt = n.instance_data.amount;
+      out[n.gestalt] = typeof amt === 'number' ? amt : 0;
+    }
+  });
+  return out;
+}
+
+function _isTokenAt(nodes: GameNode[], path: string): boolean {
+  for (var i = 0; i < nodes.length; i++) {
+    var n = nodes[i];
+    if (n && n.full_path === path) return n.game_type === 'TokenPerp';
+  }
+  return false;
+}
+
+// integrateCollected's compact shape: absolute shares per token gestalt.
+// Only `amount` changes on an existing token (its position, charge and
+// upgrade snapshot stay); a gestalt the database lacks becomes a new
+// TokenPerp under Database, as the handler's merge created it.
+function _applyTokenShares(nodes: GameNode[], shares: Record<string, unknown>): GameNode[] {
+  var valid: Record<string, number> = {};
+  Object.keys(shares).forEach(function (g) {
+    var v = shares[g];
+    if (TOKEN_GESTALT_RE.test(g) && typeof v === 'number' && Number.isFinite(v)) valid[g] = v;
+  });
+  var seen: Record<string, boolean> = {};
+  var out = nodes.map(function (n) {
+    if (n.game_type !== 'TokenPerp' || !n.gestalt) return n;
+    var share = valid[n.gestalt];
+    if (share === undefined) return n;
+    seen[n.gestalt] = true;
+    return Object.assign({}, n, {
+      instance_data: Object.assign({}, n.instance_data, { amount: share }),
+    });
+  });
+  Object.keys(valid).forEach(function (g) {
+    if (seen[g]) return;
+    out.push({
+      game_id: g,
+      gestalt: g,
+      game_type: 'TokenPerp',
+      full_type: 'TokenPerp:' + g,
+      full_path: 'Database.' + g,
+      instance_data: { amount: valid[g] as number },
+    });
+  });
+  return out;
+}
+
 reducers.chargePerp = function chargePerpReducer(state, delta) {
   var r = delta.result || {};
   var chargeEntry = r.chargeEntry;
@@ -660,6 +721,19 @@ reducers.chargePerp = function chargePerpReducer(state, delta) {
     chargeEntry.result && chargeEntry.result.last_upgrade_data
       ? chargeEntry.result.last_upgrade_data
       : undefined;
+  // Compact deltas leave the token-upgrade snapshot out: it is the database
+  // as it stands right before this charge, which is exactly the state this
+  // reducer applies to (handlers are serialized and wait for their echo).
+  // Legacy deltas still carry it and win.
+  if (lastUpgradeData === undefined && _isTokenAt(nodes, path)) {
+    lastUpgradeData = {
+      profiles_value: (state.game_values && state.game_values.profiles_value) || 0,
+      token_map: buildTokenMap(nodes),
+    };
+    chargeEntry = Object.assign({}, chargeEntry, {
+      result: Object.assign({}, chargeEntry.result, { last_upgrade_data: lastUpgradeData }),
+    });
+  }
   var newNodes = nodes.map(function (n) {
     if (n.full_path !== path) return n;
     var newInstance: Record<string, any> = Object.assign({}, n.instance_data, {
@@ -671,12 +745,13 @@ reducers.chargePerp = function chargePerpReducer(state, delta) {
     return Object.assign({}, n, { instance_data: newInstance });
   });
 
-  var stillCharging = _filterByPath(state.nodes_charging, chargeEntry.path) as ChargingEntry[];
+  var stillCharging = _filterByPath(state.nodes_charging, path) as ChargingEntry[];
 
   // Snapshot pattern (#119/#120): the handler emits the post-mutation
   // game_values in r.game_values; applying it via Object.assign is idempotent
-  // under self-echo. The incremental form below remains as a fallback for
-  // already-persisted pre-fix deltas so they still replay correctly.
+  // under self-echo. The incremental form below (cashDelta / xpInc, no longer
+  // sent) remains as a fallback for already-persisted pre-fix deltas so they
+  // still replay correctly.
   var gv = state.game_values || {};
   var newGv: GameValues;
   if (r.game_values) {
@@ -766,7 +841,10 @@ reducers.integrateCollected = function integrateCollectedReducer(state, delta) {
     : state.game_values;
 
   var newNodes = state.nodes;
-  if (r.nodes && r.nodes.length) {
+  if (r.shares && typeof r.shares === 'object') {
+    newNodes = _applyTokenShares(state.nodes || [], r.shares);
+  } else if (r.nodes && r.nodes.length) {
+    // Legacy shape: whole token nodes, instance_data replaced wholesale.
     var existingPaths: Record<string, boolean> = {};
     var updMap: Record<string, any> = {};
     r.nodes.forEach(function (u: any) {

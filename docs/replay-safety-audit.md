@@ -77,6 +77,14 @@ entry with the same path before concatenating the new chargeEntry, so
 echo doesn't double-push. Tests: `chargePerp.test.js` plus
 `listener-echo.test.js > chargePerp`. ✓
 
+Compact shape: the delta no longer carries `cashDelta`, `xpInc` or, for a
+TokenPerp, `chargeEntry.result.last_upgrade_data` (the whole token map).
+The reducer rebuilds that snapshot from the state it applies to, which is
+the state the handler read, because handlers are serialized and wait for
+their echo. Only the UI's "changed since last analysis" marker reads it.
+A legacy delta that carries it still wins. Tests:
+`tests/state/compact-deltas.test.js`, `tests/handlers/compact-wire.test.js`.
+
 ### `collectPerp`
 Reducer:
 - Strips `nodes_collect` by path (idempotent — second filter on the same
@@ -100,9 +108,15 @@ Reducer:
 - Records `collect_id` in `integrated_ids` (gated by `dup` flag handler-
   side; the reducer's boolean-OR is idempotent).
 - Applies `r.game_values` snapshot.
-- Patches `nodes` from `r.nodes` (a position-by-`full_path` patch); also
-  appends fresh TokenPerp nodes for first-time integrations, gated by
-  `existingPaths` membership so the second apply is a no-op.
+- Sets each token's `instance_data.amount` from `r.shares`
+  (`{<gestalt>: <share>}`, absolute values) and leaves its other fields
+  alone; a gestalt without a node becomes a new `Database.<gestalt>`
+  TokenPerp. Applying it twice is a no-op. Keys that are not ruleset-style
+  token gestalts and values that are not finite numbers are ignored.
+- Legacy deltas (before the compact shape) carry `r.nodes` instead, whole
+  token nodes: their `instance_data` replaces the node's wholesale and
+  missing ones are appended, gated by `existingPaths` membership. Sending
+  whole nodes made a late-game update reach ~68 KB.
 
 Tests: `collect-integrate.test.js` (multi-handler full-flow + replay-from-
 zero cases) plus `listener-echo.test.js > integrateCollected`. ✓
