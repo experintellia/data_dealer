@@ -74,19 +74,26 @@ desktop) and for other players.
   update that arrives early is held until the missing one arrives. Held
   updates are released in `seq` order after 15 s, or at the end of a cold-start
   replay, so a lost update never stalls the game. One that arrives after its
-  slot was given up is still applied ("late").
+  slot was given up ("late") makes `boot.ts` rebuild the state from every
+  update received so far, own ones in `seq` order: applied on top, its older
+  snapshot would overwrite newer values. An update delivered a second time
+  (same `id`) is ignored.
 - **Forks**: two different updates with the same `seq` mean the player acted
   on two devices before they synced. Both are applied, and the later
   `game_values` snapshot wins, so progress from one device can be lost. The
   game shows a one-line warning (`bootstrap.ts`); `boot.getSyncReport()` counts
   gaps, late updates and forks.
-- **Other players' updates** are not held: the leaderboard keeps each row's
-  highest `seq` (`_applyPeerDelta`).
+- **Other players' updates** are not held: the leaderboard keeps, for each
+  row, the score from the highest `seq` that carried `game_values` and the
+  name from the highest `seq` that set one (`_applyPeerDelta`).
 - Updates carry absolute values wherever they can (full `game_values`, token
   shares, node data), so a lost or late update is corrected by the next one
   that touches the same value. What does not heal on another device: a lost
   perp purchase, a lost collect (the perp is collectable again there), a lost
   integration (it can be integrated again there) and a lost save import.
+  Also lost for good on that device: a perp move (`setPerpCoordinates`),
+  "token seen" and "mission briefing seen" flags, and slot purchases.
+  `tests/sim/delivery-faults.test.js` simulates all of this.
 
 ## Trust model
 
