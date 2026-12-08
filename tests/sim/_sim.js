@@ -251,6 +251,5 @@ export async function playRandom(rng, steps, { afterStep } = {}) {
 
 /** The parts of LocalState a cold start must reproduce exactly. */
 export function persistentView(s) {
-  const { last_seen_ts: _ts, ...rest } = s;
-  return JSON.parse(JSON.stringify(rest));
+  return JSON.parse(JSON.stringify(s));
 }

@@ -4,11 +4,6 @@
 // Tests advance time in O(1) via setOverride / advance; production never sets
 // an override so window.__dd is never defined (see scripts/devtools.js).
 //
-// Clock-skew guard: state.js still applies Math.max(clockNow(), last_seen_ts)
-// so that a skewed system clock or a stale override never rewinds stored
-// progress.  That guard lives in applyDelta, not here, to keep this module
-// free of state imports.
-//
 // No DOM globals — safe to import from Node test environments.
 
 let _override: number | null = null;
@@ -46,9 +41,7 @@ export function clearOverride(): void {
  *
  * The contract is forward-only: deltaMs must be >= 0.  Passing a negative
  * value throws RangeError so test bugs surface immediately rather than
- * silently producing impossible clock states.  (state.js separately guards
- * stored progress against backwards skew via Math.max(clockNow(),
- * last_seen_ts), but that does not justify rewinding the clock here.)
+ * silently producing impossible clock states.
  */
 export function advance(deltaMs: number): void {
   if (deltaMs < 0) throw new RangeError('clock.advance: deltaMs must be >= 0');

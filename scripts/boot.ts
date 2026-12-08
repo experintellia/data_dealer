@@ -33,14 +33,6 @@ import type { GameSeed, LocalState } from './state.js';
 export interface BootOptions {
   /** Override webxdc.selfAddr (useful for simulator / tests). */
   selfAddr?: string;
-  /** Override the default seed (object matching default_game.json shape). */
-  defaultGame?: GameSeed;
-  /** Called once after replay quiesces (#11 hook). */
-  materializer?: (state: LocalState) => void;
-  /** Called when the engine is ready. */
-  onReady?: (state: LocalState) => void;
-  /** Called per replayed update. */
-  onReplayProgress?: (serial: number, maxSerial: number) => void;
 }
 
 interface ReplayProgress {
@@ -105,7 +97,7 @@ export function boot(options?: BootOptions): Promise<LocalState> {
   // addr guard rejects any delta whose addr differs from state.addr, including
   // when state.addr is empty (closes #130); seeding it here ensures replayed
   // own-echoes are never dropped.
-  _currentState = freshState(selfAddr, opts.defaultGame);
+  _currentState = freshState(selfAddr);
 
   let listenerPromise: Promise<void> | null = null;
   if (typeof webxdc !== 'undefined' && webxdc) {
@@ -126,13 +118,6 @@ export function boot(options?: BootOptions): Promise<LocalState> {
       const m = typeof update.max_serial === 'number' ? update.max_serial : s;
       if (s > _replayProgress.serial) _replayProgress.serial = s;
       if (m > _replayProgress.max_serial) _replayProgress.max_serial = m;
-      if (typeof opts.onReplayProgress === 'function') {
-        try {
-          opts.onReplayProgress(_replayProgress.serial, _replayProgress.max_serial);
-        } catch (_) {
-          /* never let the UI hook break replay */
-        }
-      }
     }, 0);
   }
 
@@ -145,10 +130,7 @@ export function boot(options?: BootOptions): Promise<LocalState> {
     // isn't in the history.  Apply it now rather than start without it.
     if (_sequencer) _sequencer.flush();
     _replayProgress.done = true;
-    const state = _state();
-    if (typeof opts.materializer === 'function') opts.materializer(state);
-    if (typeof opts.onReady === 'function') opts.onReady(state);
-    return state;
+    return _state();
   });
   return _bootPromise;
 }

@@ -120,8 +120,6 @@ export interface LocalState {
   game_values: GameValues;
   mission_goals: MissionGoal[];
   active_missions: string[];
-  /** Monotonic epoch-ms timestamp; guards against clock-skew rewinding progress. */
-  last_seen_ts: number;
   /** Highest `seq` among this player's own applied updates; the next
    *  update sent gets last_seq + 1.  Absent in older saves (= 0). */
   last_seq?: number;
@@ -245,7 +243,6 @@ var _defaultSeed: GameSeed = (defaultGameData as GameSeed) || { game_values: {} 
  *   game_values     — economy counters (xp, cash, karma, profiles, ap …)
  *   mission_goals   — mission progress rows
  *   active_missions — currently-active mission gestalt IDs
- *   last_seen_ts    — monotonic clock (clock-skew guard)
  *   node_counter    — monotonic node id counter for buyPerp
  *   integrated_ids  — set of collect_ids already processed by integrateCollected
  */
@@ -288,22 +285,12 @@ export function freshState(selfAddr?: string, seed?: GameSeed): LocalState {
     game_values: gv,
     mission_goals: [],
     active_missions: (src.active_missions || []).slice(),
-    last_seen_ts: 0,
     node_counter: 0,
     integrated_ids: {},
     mission_briefings_seen: {},
     tokens_seen: {},
     peers: {},
   };
-}
-
-/**
- * @deprecated Seed is now applied directly in freshState; this is kept as a
- * no-op shim so callers (e.g. LocalEngine.loadGame) compile during the
- * transition.  Remove once all call sites are gone.
- */
-export function seedNewGame(state: LocalState): LocalState {
-  return state;
 }
 
 // ---------------------------------------------------------------------------
@@ -365,7 +352,6 @@ export function buildSaveState(state: LocalState): SaveState {
     game_values: state.game_values,
     mission_goals: state.mission_goals,
     active_missions: state.active_missions,
-    last_seen_ts: state.last_seen_ts,
     node_counter: state.node_counter,
     integrated_ids: state.integrated_ids,
     mission_briefings_seen: state.mission_briefings_seen,
@@ -948,13 +934,9 @@ reducers.importSave = function importSaveReducer(state, delta) {
     addr: state.addr,
     peers: state.peers,
     schema_version: SCHEMA_VERSION,
-    // Respect the monotonic clock guard: never let an imported timestamp
-    // rewind below the value applyDelta already advanced to.
-    last_seen_ts: Math.max(
-      state.last_seen_ts || 0,
-      typeof snap.last_seen_ts === 'number' ? snap.last_seen_ts : 0
-    ),
   });
+  // Saves exported before the last_seen_ts field was dropped still carry it.
+  delete (merged as { last_seen_ts?: unknown }).last_seen_ts;
   return merged;
 };
 
@@ -1035,24 +1017,14 @@ function _applyPeerDelta(state: LocalState, delta: Delta): LocalState {
  *
  * Guards applied (in order):
  *   1. Malformed delta  → return state unchanged
- *   2. Schema-version mismatch → reset to freshState (graceful forward-compat)
+ *   2. Peer aggregator (every delta, own or foreign)
  *   3. Other-peer or missing addr → skip (Phase 6 leaderboard handles cross-user deltas)
- *   4. Clock-skew guard → last_seen_ts = max(Date.now(), last_seen_ts)
- *   5. Dispatch to reducer[delta.op]; unknown op → return guarded state as-is
- *   6. Reducer result failing _isSaveState → return guarded state as-is
+ *   4. Dispatch to reducer[delta.op]; unknown op → return state as-is
+ *   5. Reducer result failing _isSaveState → return state as-is
  */
 export function applyDelta(state: LocalState, delta: any): LocalState {
   if (!delta || typeof delta !== 'object' || delta.kind !== 'delta') {
     return state;
-  }
-
-  // Guard 2: schema version mismatch — reset rather than crash.
-  // Deferred when state.addr is empty: addr has not been seeded yet, so
-  // resetting now would produce a fresh state that also has addr='' which
-  // Guard 3 then uses to block all subsequent own-addr deltas.  The reset
-  // fires on the first delta after boot() seeds the real addr.
-  if (state.addr && state.schema_version !== SCHEMA_VERSION) {
-    return freshState(state.addr);
   }
 
   // Peer aggregator: runs for every delta regardless of addr.  Updates
@@ -1072,20 +1044,15 @@ export function applyDelta(state: LocalState, delta: any): LocalState {
     return state;
   }
 
-  // Guard 4: monotonic clock — wrong system clock (or stale test override)
-  // never rewinds stored progress; clockNow() is injectable from clock.js.
-  var now = Math.max(clockNow(), state.last_seen_ts);
-  var next = Object.assign({}, state, { last_seen_ts: now });
-
-  // Guard 5: dispatch
+  // Guard 4: dispatch
   var reducer = reducers[delta.op];
   if (!reducer) {
-    return _withLastSeq(next, delta as Delta);
+    return _withLastSeq(state, delta as Delta);
   }
-  // Guard 6: drop a result that loadGame / the materializer couldn't iterate.
+  // Guard 5: drop a result that loadGame / the materializer couldn't iterate.
   // ponytail: rescans the whole state per delta, O(nodes); cheap at game sizes.
-  var out = reducer(next, delta as Delta);
-  var result = _isSaveState(out) ? out : next;
+  var out = reducer(state, delta as Delta);
+  var result = _isSaveState(out) ? out : state;
   // Track the own update counter after the reducer, so no reducer (e.g.
   // importSave replacing the state) can move it backwards.
   return _withLastSeq(result, delta as Delta);

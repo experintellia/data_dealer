@@ -2946,7 +2946,6 @@ function _collectPerp(
     nodes_collect: newCollect,
     db_queue: newQueue,
     game_values: newGv,
-    last_seen_ts: Math.max(now, ms.last_seen_ts || 0),
   });
 
   // biome-ignore lint/suspicious/noImplicitAnyLet: typed on first assignment below
@@ -3208,7 +3207,6 @@ function _integrateCollected(
     nodes: newNodes,
     game_values: newGv,
     integrated_ids: newIntegratedIds,
-    last_seen_ts: Math.max(now, state.last_seen_ts || 0),
   });
 
   // Advance integrate_profiles goals against the new TokenPerp amounts.
