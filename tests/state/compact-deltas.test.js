@@ -193,6 +193,23 @@ describe('chargePerp on a token without last_upgrade_data', () => {
     expect(s.nodes_charging[0].result.last_upgrade_data).toBeUndefined();
   });
 
+  it('leaves a legacy token charge without last_upgrade_data exactly as before', () => {
+    // Legacy chargePerp deltas always carried cashDelta/xpInc.  One without a
+    // snapshot replayed to "no snapshot" before; it must keep doing so.
+    const s = applyDelta(
+      before,
+      delta('chargePerp', [PATH], {
+        chargeEntry,
+        cashDelta: 0,
+        xpInc: 1,
+        game_values: { ap_snapshot: 2 },
+      })
+    );
+    const node = s.nodes.find((n) => n.full_path === PATH);
+    expect(node.instance_data.last_upgrade_values).toBeUndefined();
+    expect(s.nodes_charging[0].result.last_upgrade_data).toBeUndefined();
+  });
+
   it('still uses last_upgrade_data when a legacy delta carries it', () => {
     const legacyData = { profiles_value: 1, token_map: { token001: 1 } };
     const s = applyDelta(
