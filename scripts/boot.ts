@@ -25,6 +25,8 @@
 // covers the listener's skip-on-throw.  The underlying state logic (freshState /
 // applyDelta) is fully unit-tested in tests/state/state.test.js.
 
+import { createSequencer } from './sequencer.js';
+import type { Sequencer, SyncIssue, SyncReport } from './sequencer.js';
 import { applyDelta, freshState } from './state.js';
 import type { GameSeed, LocalState } from './state.js';
 
@@ -69,6 +71,10 @@ export const ECHO_TIMEOUT_MS = 10_000;
 // without polling.  ESM-pure (no jQuery/event-bus dependency).
 const _peersChangedSubs: PeersChangedSubscriber[] = [];
 
+// Orders this player's own updates by seq on receive (scripts/sequencer.ts).
+let _sequencer: Sequencer | null = null;
+const _syncIssueSubs: Array<(kind: SyncIssue, seq: number) => void> = [];
+
 // Replay progress is updated on every listener callback during initial replay.
 // Polled by bootstrap.ts to drive the <progress id="loader"> element. The
 // max_serial can grow if peers push new updates while we're catching up; the
@@ -102,20 +108,18 @@ export function boot(options?: BootOptions): Promise<LocalState> {
   let listenerPromise: Promise<void> | null = null;
   if (typeof webxdc !== 'undefined' && webxdc) {
     _listening = true;
+    _sequencer = createSequencer(selfAddr, _applyIncoming, {
+      onIssue: _notifySyncIssue,
+      lastSeq: function () {
+        return (_currentState && _currentState.last_seq) || 0;
+      },
+    });
+    const seqr = _sequencer;
     listenerPromise = webxdc.setUpdateListener(function (update) {
-      const prevPeers = _currentState && _currentState.peers;
-      try {
-        _currentState = applyDelta(_state(), update.payload);
-      } catch (err) {
-        // Payloads are untrusted and replayed on every start: skip one that
-        // throws (applyDelta is pure, state is unchanged) rather than wedging
-        // boot for good.
-        console.error('boot.ts: skipping update', update.serial, err);
-      }
-      _settleEcho(update.payload);
-      if (_currentState && _currentState.peers !== prevPeers) {
-        _notifyPeersChanged();
-      }
+      // The player's own updates go through the sequencer, which may hold
+      // one back until an earlier one arrives (another device of the same
+      // player can receive them out of order); everything else applies now.
+      seqr.receive(update.payload);
       const s = typeof update.serial === 'number' ? update.serial : 0;
       const m = typeof update.max_serial === 'number' ? update.max_serial : s;
       if (s > _replayProgress.serial) _replayProgress.serial = s;
@@ -135,6 +139,9 @@ export function boot(options?: BootOptions): Promise<LocalState> {
   //   - a mock that returns nothing → already resolved
   //   - typeof webxdc === 'undefined' (node) → already resolved
   _bootPromise = Promise.resolve(listenerPromise).then(function () {
+    // Replay is complete: whatever is still held waited for an update that
+    // isn't in the history.  Apply it now rather than start without it.
+    if (_sequencer) _sequencer.flush();
     _replayProgress.done = true;
     const state = _state();
     if (typeof opts.materializer === 'function') opts.materializer(state);
@@ -142,6 +149,51 @@ export function boot(options?: BootOptions): Promise<LocalState> {
     return state;
   });
   return _bootPromise;
+}
+
+// Applies one incoming update: the single setState site in production.
+function _applyIncoming(payload: unknown): void {
+  const prevPeers = _currentState && _currentState.peers;
+  try {
+    _currentState = applyDelta(_state(), payload);
+  } catch (err) {
+    // Payloads are untrusted and replayed on every start: skip one that
+    // throws (applyDelta is pure, state is unchanged) rather than wedging
+    // boot for good.
+    console.error('boot.ts: skipping update', err);
+  }
+  _settleEcho(payload);
+  if (_currentState && _currentState.peers !== prevPeers) {
+    _notifyPeersChanged();
+  }
+}
+
+function _notifySyncIssue(kind: SyncIssue, seq: number): void {
+  for (const sub of _syncIssueSubs.slice()) {
+    try {
+      sub(kind, seq);
+    } catch (_) {
+      /* never let one subscriber break the listener */
+    }
+  }
+}
+
+/**
+ * How this player's own updates arrived on this device so far: gaps
+ * (given up waiting for a missing one), late arrivals, forks (two devices
+ * acting at once) and how many are held back right now.
+ */
+export function getSyncReport(): SyncReport {
+  return _sequencer ? _sequencer.report() : { gaps: 0, late: 0, forks: 0, held: 0 };
+}
+
+/** Registers fn(kind, seq) for each detected sync issue; returns unsubscribe. */
+export function subscribeSyncIssues(fn: (kind: SyncIssue, seq: number) => void): () => void {
+  _syncIssueSubs.push(fn);
+  return function unsubscribe() {
+    const i = _syncIssueSubs.indexOf(fn);
+    if (i >= 0) _syncIssueSubs.splice(i, 1);
+  };
 }
 
 // Single runtime narrow over the `_currentState: LocalState | null` slot.
@@ -240,6 +292,9 @@ export function __resetBootForTest(): void {
   _replayProgress.max_serial = 0;
   _replayProgress.done = false;
   _peersChangedSubs.length = 0;
+  if (_sequencer) _sequencer.dispose();
+  _sequencer = null;
+  _syncIssueSubs.length = 0;
 }
 
 /**

@@ -61,6 +61,34 @@ Preact dialog refactor so both have a clean bundle baseline to measure against.
 #### `scripts/materializer.js`
 - Idle-progression system: AP regeneration and charge completion as a pure function of (state, now)
 
+#### `scripts/sequencer.ts`
+- Orders the player's own updates by `seq` on receive (see "Update ordering")
+
+## Update ordering
+
+Every update carries `seq`, the sending player's own counter (1, 2, 3 …).
+The device that sent an update always replays it in send order, so this only
+matters for the same player's other device (one chat account on phone and
+desktop) and for other players.
+
+- **Own updates** go through `scripts/sequencer.ts` before `applyDelta`. An
+  update that arrives early is held until the missing one arrives. Held
+  updates are released in `seq` order after 15 s, or at the end of a cold-start
+  replay, so a lost update never stalls the game. One that arrives after its
+  slot was given up is still applied ("late").
+- **Forks**: two different updates with the same `seq` mean the player acted
+  on two devices before they synced. Both are applied, and the later
+  `game_values` snapshot wins, so progress from one device can be lost. The
+  game shows a one-line warning (`bootstrap.ts`); `boot.getSyncReport()` counts
+  gaps, late updates and forks.
+- **Other players' updates** are not held: the leaderboard keeps each row's
+  highest `seq` (`_applyPeerDelta`).
+- Updates carry absolute values wherever they can (full `game_values`, token
+  shares, node data), so a lost or late update is corrected by the next one
+  that touches the same value. What does not heal on another device: a lost
+  perp purchase, a lost collect (the perp is collectable again there), a lost
+  integration (it can be integrated again there) and a lost save import.
+
 ## Trust model
 
 Every chat member runs the same reducers over the same `webxdc.sendUpdate` history. An update's `addr` is a field the sender writes, and webxdc does not sign it. So a member who knows another player's address can send an update as that player (an `importSave`, for example), and every device applies it to that player's state and leaderboard row. The engine only rejects updates that carry no `addr` at all.
