@@ -1,5 +1,3 @@
-// @ts-nocheck — strict-TS quarantine; remove when this file is migrated to TS (issue #147)
-//
 // Every chat member's webxdc.sendUpdate payload reaches every player
 // unauthenticated and is replayed on each cold start, so update payloads (and
 // imported save files) are untrusted input.  An addr-less delta must not touch
