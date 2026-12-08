@@ -293,6 +293,7 @@ export class TokenPerp extends GamePerp {
         }
         const r = data.result;
         if (r.error) {
+          groot.reconcileAP(r);
           const popup = gnode.renderPopup as RenderPopupLike | undefined;
           if (popup?.open) popup.trigger('no_AP');
           else rnode?.FXAP?.();
@@ -410,6 +411,7 @@ export class TokenPerp extends GamePerp {
           // FIXME Merge to DB
           gperp.setState('idle', true);
         } else if (data.result?.error) {
+          groot.reconcileAP(data.result);
           deco.FXNoAP();
           deco.FXStop();
           deco.setClickable(true);

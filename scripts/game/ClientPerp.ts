@@ -208,7 +208,10 @@ export class ClientPerp extends GamePerp {
           gperp.setState('idle', true);
         } else if (data.result?.error) {
           groot.reconcileAP(data.result);
-          if (popup) popup.trigger('error');
+          // Engine error 4 is "no AP": same cue as the other perps.
+          const noAP = data.result.error === 4;
+          if (popup) popup.trigger(noAP ? 'no_AP' : 'error');
+          else if (noAP) deco.FXNoAP();
           else deco.FXError();
           deco.FXStop();
           deco.setClickable(true);
