@@ -56,7 +56,7 @@
       "email": "pascale@elaxa.ch"
     }
   ],
-  "license": "GPL-3.0-or-later",
+  "license": "Artistic-2.0 AND CC-BY-SA-3.0-AT",
   "dependencies": {
     "preact": "^10.29.1"
   }
