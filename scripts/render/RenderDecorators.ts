@@ -16,6 +16,7 @@ import { RenderSlowTicker } from './RenderSlowTicker.js';
 import { RenderSprite, type SpriteConfig, type SpriteFrameMap } from './RenderSprite.js';
 import { RenderText, type TextConfig } from './RenderText.js';
 import { type JQueryRenderElem, getRenderJQuery } from './_jqueryShim.js';
+import { sizeCanvasForDPR } from './hidpiCanvas.js';
 
 // Local alias kept for the internal `getReadyText` template-cache
 // type; functionally equivalent to JQueryRenderElem.
@@ -513,11 +514,9 @@ export class RenderDecoratorTimer extends RenderSprite implements DecoratorBase 
     }
 
     const canvas = this.domelem2;
-    canvas.width = this.getSize().width;
-    canvas.height = this.getSize().height;
-    const ctx = canvas.getContext('2d');
+    const size = this.getSize();
+    const ctx = sizeCanvasForDPR(canvas, size.width, size.height);
     if (!ctx) return;
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.beginPath();
     ctx.lineWidth = 6;
     ctx.arc(

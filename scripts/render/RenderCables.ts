@@ -19,6 +19,7 @@ import { type NodeConfig, RenderNode } from './RenderNode.js';
 import type { RenderPerp } from './RenderPerp.js';
 import { RenderSet } from './RenderSet.js';
 import { getRenderJQuery } from './_jqueryShim.js';
+import { sizeCanvasForDPR } from './hidpiCanvas.js';
 
 // ── shared sprite tiles for the cable draw routine ──────────────────────────
 //
@@ -141,8 +142,7 @@ export class RenderCable extends RenderNode {
     if (domelem instanceof HTMLCanvasElement) {
       const width = Math.abs(p.p1.x - p.p5.x) + this.offsetX * 2;
       const height = Math.abs(p.p1.y - p.p5.y) + this.offsetY * 2;
-      domelem.width = width;
-      domelem.height = height;
+      sizeCanvasForDPR(domelem, width, height);
       this.width = width;
       this.height = height;
     }
