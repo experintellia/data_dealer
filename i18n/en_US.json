@@ -1009,6 +1009,10 @@
     null,
     "%s loaded an imported save."
   ],
+  "sync two devices warning": [
+    null,
+    "This game was played on two devices at the same time. Progress made on one of them may be missing."
+  ],
   "save import error malformed": [
     null,
     "That file is not a valid Data Dealer save."

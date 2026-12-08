@@ -14,6 +14,7 @@
  * Delta Chat.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import ruleset from '../../data/ruleset_base.json';
 import {
   buyKarma,
   chargePerp,
@@ -35,6 +36,12 @@ import {
 
 const PATH_A = 'Imperium.CityVienna.Agent0.contact035';
 const PATH_B = 'Imperium.CityVienna.Agent0.contact001';
+
+/** A charge's cash cost, from the ruleset (chargePerp deltas no longer carry it). */
+function chargeCostOf(path) {
+  const gestalt = path.split('.').pop();
+  return ruleset.perps[gestalt].type_data.charge_cost || 0;
+}
 
 beforeEach(async () => {
   await installWebxdc({ asyncEcho: true });
@@ -70,7 +77,7 @@ describe('two actions before the first echo', () => {
     expect(b.result.error).toBeUndefined();
     const costs = sentDeltas()
       .filter((d) => d.op === 'chargePerp')
-      .map((d) => d.result.cashDelta);
+      .map((d) => chargeCostOf(d.args[0]));
     expect(costs).toHaveLength(2);
     const gv = getState().game_values;
     expect(gv.cash_value).toBe(500 - costs[0] - costs[1]);
@@ -134,7 +141,9 @@ describe('two actions before the first echo', () => {
     const kd = sentDeltas().find((d) => d.op === 'buyKarma');
     const cd = sentDeltas().find((d) => d.op === 'chargePerp');
     const spentByKarma = 100_000 - kd.result.game_values.cash_value;
-    expect(getState().game_values.cash_value).toBe(100_000 - spentByKarma - cd.result.cashDelta);
+    expect(getState().game_values.cash_value).toBe(
+      100_000 - spentByKarma - chargeCostOf(cd.args[0])
+    );
     expect(getState().game_values.karma_value).toBe(kd.result.game_values.karma_value);
   });
 });

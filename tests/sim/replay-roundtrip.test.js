@@ -66,6 +66,23 @@ describe.each(SEEDS)('random session, seed %i', (seed) => {
     }
   });
 
+  it('no update payload grows with the size of the database', async () => {
+    const { chat } = await aliceSession(seed);
+    // integrateCollected used to re-send every token node whole, so it grew
+    // with (tokens × tokens); a token charge carried the whole token map.
+    // Per update: a fixed envelope plus at most ~40 bytes per token share.
+    const tokens = new Set();
+    for (const { sent } of chat.wire) {
+      const shares = sent && sent.result && sent.result.shares;
+      if (shares) for (const g of Object.keys(shares)) tokens.add(g);
+    }
+    const budget = 2048 + 40 * tokens.size;
+    const over = chat.wire
+      .filter(({ text }) => text.length > budget)
+      .map(({ sent, text }) => `${sent.op || sent.kind}: ${text.length} B`);
+    expect(over, `seed ${seed}, budget ${budget} B`).toEqual([]);
+  });
+
   it('a cold start replaying the log rebuilds the live state', async () => {
     const { chat, live, log } = await aliceSession(seed);
     const liveView = persistentView(live);

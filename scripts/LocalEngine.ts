@@ -15,12 +15,12 @@ import i18nDe from '../i18n/de_AT.json' with { type: 'json' };
 import i18nEn from '../i18n/en_US.json' with { type: 'json' };
 import rulesetStringsDe from '../i18n/ruleset.de.json' with { type: 'json' };
 import rulesetStringsEn from '../i18n/ruleset.en.json' with { type: 'json' };
-import { expectEcho, getState, setState } from './boot.js';
+import { expectEcho, getBootGeneration, getOwnSeqHigh, getState, setState } from './boot.js';
 import { now as clockNow } from './clock.js';
 import type { UpgradeValuesShape } from './game/ProfileSet.js';
 import { injectTranslations } from './inject-translations.js';
 import { materialize } from './materializer.js';
-import { applyDelta, buildSaveFile, parseSaveFile } from './state.js';
+import { applyDelta, buildSaveFile, buildTokenMap, parseSaveFile } from './state.js';
 import type {
   ChargingEntry,
   Delta,
@@ -384,32 +384,38 @@ function triggerAchievement(
 // Each delta gets a random id, and the echo waiter is registered before the
 // send, so the _serialized wrapper below can hold the handler's promise (and
 // the next state-changing handler) until the listener has applied it.
-// Update counters sent but not yet echoed.  state.last_seq only moves on the
-// echo, so a handler that sends two updates before its echoes would
-// otherwise number both the same.
+// Update counters sent but not yet seen coming back.  state.last_seq only
+// moves when the listener applies an own update, so a handler that sends two
+// updates before their echoes would otherwise number both the same.  A
+// number stays here until the sequencer has seen it (getOwnSeqHigh), NOT
+// just until the echo wait gives up: an echo later than ECHO_TIMEOUT_MS
+// would otherwise let the next action reuse its seq, which the sequencer
+// reports as a fork ("played on two devices") on a single device.  The
+// sequencer's high also covers an own update applyDelta could not apply,
+// which never raised state.last_seq.
 var _seqsInFlight = new Set<number>();
+var _seqsInFlightBoot = -1;
 
 function _nextSeq(): number {
-  return Math.max(getState()?.last_seq || 0, ..._seqsInFlight) + 1;
+  if (_seqsInFlightBoot !== getBootGeneration()) {
+    _seqsInFlight.clear();
+    _seqsInFlightBoot = getBootGeneration();
+  }
+  var base = Math.max(getState()?.last_seq || 0, getOwnSeqHigh());
+  _seqsInFlight.forEach(function (n) {
+    if (n <= base) _seqsInFlight.delete(n);
+  });
+  return Math.max(base, ..._seqsInFlight) + 1;
 }
 
 function _persistDelta(delta: Delta): void {
   if (typeof webxdc !== 'undefined' && webxdc) {
     if (!delta.id) delta.id = _newDeltaId();
-    var seq: number | undefined;
     if (delta.seq === undefined) {
-      seq = _nextSeq();
-      delta.seq = seq;
-      _seqsInFlight.add(seq);
+      delta.seq = _nextSeq();
+      _seqsInFlight.add(delta.seq);
     }
     var echoed = expectEcho(delta.id);
-    if (seq !== undefined) {
-      var sent = seq;
-      var settle = function (): void {
-        _seqsInFlight.delete(sent);
-      };
-      echoed.then(settle, settle);
-    }
     if (_echoesOfCurrentCall) _echoesOfCurrentCall.push(echoed);
     webxdc.sendUpdate({ payload: delta }, '');
   }
@@ -2050,19 +2056,6 @@ function _seedMissionGoals(state: LocalState): LocalState {
   return Object.assign({}, state, { mission_goals: repairedGoals });
 }
 
-// gestalt → instance_data.amount for every TokenPerp node, mirroring
-// the GameRoot.DBTokens map the UI keys upgrade math against.
-function _buildTokenMap(nodes: GameNode[] | undefined): Record<string, number> {
-  var out: Record<string, number> = {};
-  (nodes || []).forEach(function (n) {
-    if (n.game_type === 'TokenPerp' && n.gestalt && n.instance_data) {
-      var amt = (n.instance_data as NodeInstanceData).amount;
-      out[n.gestalt] = typeof amt === 'number' ? amt : 0;
-    }
-  });
-  return out;
-}
-
 // current_amount math mirrors TokenPerp.setAmount → DBTokensAbsolute
 // (Game.js:5439) so the LocalEngine and UI agree on completion.
 function _advanceIntegrateProfilesMissions(
@@ -2076,7 +2069,7 @@ function _advanceIntegrateProfilesMissions(
     return { missions: null, mission_goals: goals, active_missions: activeMissions };
   }
 
-  var amountByGestalt = _buildTokenMap(nodes);
+  var amountByGestalt = buildTokenMap(nodes);
 
   var changed = false;
   var updatedGoals = goals.map(function (goal) {
@@ -2541,7 +2534,7 @@ function _chargePerp(
   // analyzed". Other perp types never read this, so skip the work.
   var lastUpgradeData: UpgradeValuesShape | undefined =
     node.game_type === 'TokenPerp'
-      ? { profiles_value: gv.profiles_value || 0, token_map: _buildTokenMap(nodes) }
+      ? { profiles_value: gv.profiles_value || 0, token_map: buildTokenMap(nodes) }
       : undefined;
 
   var chargeResult: { amount: number; last_upgrade_data?: UpgradeValuesShape } = {
@@ -2598,9 +2591,11 @@ function _chargePerp(
 
   _persistDelta(
     _mkDelta(state.addr, 'chargePerp', [path], {
-      chargeEntry: chargeEntry,
-      cashDelta: chargeCost,
-      xpInc: xpInc,
+      // The reducer rebuilds last_upgrade_data from the state it applies to
+      // (the same state this handler read), so the token map, which grows
+      // with the database, stays off the wire.  The local chargeEntry keeps
+      // it for the node_ready event below.
+      chargeEntry: Object.assign({}, chargeEntry, { result: { amount: chargeResult.amount } }),
       game_values: newGv,
       missions: chargeMissionResult.missions || null,
     })
@@ -3229,13 +3224,19 @@ function _integrateCollected(
     active_missions: missionResult.active_missions,
   });
 
-  // Persist delta for webxdc replay; result carries full state for the reducer.
+  // Persist delta for webxdc replay.  Only each touched token's new share
+  // goes on the wire (absolute, so a replayed or repeated delta lands the
+  // same); sending whole nodes made this update grow with tokens × tokens.
+  var shares: Record<string, number> = {};
+  updatedNodes.forEach(function (u) {
+    if (u.gestalt) shares[u.gestalt] = (u.instance_data as NodeInstanceData).amount || 0;
+  });
   _persistDelta(
     _mkDelta(state.addr, 'integrateCollected', [collectId], {
       increment: increment,
       dup: dup,
       game_values: newGv,
-      nodes: updatedNodes,
+      shares: shares,
       missions: missionResult.missions,
     })
   );
