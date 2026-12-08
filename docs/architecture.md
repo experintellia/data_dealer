@@ -61,6 +61,12 @@ Preact dialog refactor so both have a clean bundle baseline to measure against.
 #### `scripts/materializer.js`
 - Idle-progression system: AP regeneration and charge completion as a pure function of (state, now)
 
+## Trust model
+
+Every chat member runs the same reducers over the same `webxdc.sendUpdate` history. An update's `addr` is a field the sender writes, and webxdc does not sign it. So a member who knows another player's address can send an update as that player (an `importSave`, for example), and every device applies it to that player's state and leaderboard row. The engine only rejects updates that carry no `addr` at all.
+
+This is accepted on purpose. The game runs in a private chat among people who know each other, so a forger can only annoy their friends in that chat: other chats and other players are out of reach. That low impact doesn't justify signed updates or trust-on-first-use. Revisit this if the game is ever played in large or open groups.
+
 ## Sprites and game data
 
 Sprite files (`sprite-001.png`, `sprite-002.png`, …) for characters and game elements are in `img/`. Sprite-sheet coordinates are defined in the vendored `dd_rules` data under `data/`.

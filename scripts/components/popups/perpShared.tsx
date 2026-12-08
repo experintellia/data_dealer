@@ -49,6 +49,19 @@ export function fireAction(
   popup.trigger(`button_click.${buttonId}`, args);
 }
 
+/** Opening a tile with the "New!" ribbon marks that data point seen
+ *  (GameNode's `popup_token_seen` listener → engine `markTokenSeen`), so
+ *  the ribbon is gone the next time the popup opens. */
+export function markTokenSeenOnOpen(
+  popup: PreactDialogHandle,
+  tokens: TokenVM[],
+  gestalt: string
+): void {
+  if (tokens.find((t) => t.gestalt === gestalt)?.isNew) {
+    popup.trigger('popup_token_seen', [gestalt]);
+  }
+}
+
 export function TokenTile({
   token,
   onOpen,

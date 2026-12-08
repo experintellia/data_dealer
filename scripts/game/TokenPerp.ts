@@ -16,7 +16,7 @@ import { toKSNum } from '../dd-helpers.js';
 import { type GameNodeConfig, getByGestalt } from './GameNode.js';
 import { GamePerp, type RenderNodeLike, type RenderPopupLike } from './GamePerp.js';
 import type { GameRoot } from './GameRoot.js';
-import { ProfileSet } from './ProfileSet.js';
+import { ProfileSet, dropProfileSet } from './ProfileSet.js';
 import { buildTokenPopupVM } from './tokenPopupView.js';
 
 interface DecoratorAmountLike {
@@ -233,6 +233,7 @@ export class TokenPerp extends GamePerp {
       contained_tokens?: ConstructorParameters<typeof ProfileSet>[1];
       last_upgrade_values?: ConstructorParameters<typeof ProfileSet>[0]['lastUpgradeValues'];
     };
+    dropProfileSet(dataRec.ProfileSet);
     dataRec.ProfileSet = new ProfileSet(
       {
         lockNotInDB: true,
@@ -292,6 +293,7 @@ export class TokenPerp extends GamePerp {
         }
         const r = data.result;
         if (r.error) {
+          groot.reconcileAP(r);
           const popup = gnode.renderPopup as RenderPopupLike | undefined;
           if (popup?.open) popup.trigger('no_AP');
           else rnode?.FXAP?.();
@@ -409,6 +411,7 @@ export class TokenPerp extends GamePerp {
           // FIXME Merge to DB
           gperp.setState('idle', true);
         } else if (data.result?.error) {
+          groot.reconcileAP(data.result);
           deco.FXNoAP();
           deco.FXStop();
           deco.setClickable(true);

@@ -721,10 +721,10 @@ export class GameNode {
       const gtype = groot.getTypeFromGestalt(bgestalt);
       if (gtype === 'CityPerp') {
         const dbPerps = getByType('DatabasePerp') as Array<
-          GameNode & { BuyCity?(g: string): void }
+          GameNode & { BuyCity?(g: string, pos?: undefined, from?: RenderPopupLike): void }
         >;
         if (!dbPerps.length) return;
-        dbPerps[0]?.BuyCity?.(bgestalt);
+        dbPerps[0]?.BuyCity?.(bgestalt, undefined, p);
       } else {
         (this as GameNode & { BuyPerp?(g: string): void }).BuyPerp?.(bgestalt);
       }
