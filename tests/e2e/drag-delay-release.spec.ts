@@ -37,3 +37,37 @@ test('releasing outside the perp before 350 ms does not leave it in drag mode', 
   });
   expect(state).toEqual({ listening: false, dragging: false });
 });
+
+test('a stale long-press timer does not join the next drag of another perp', async ({ page }) => {
+  await bootGame(page);
+  await page.evaluate(async () => {
+    const w = window as any;
+    const boot = await new Promise<any>((res, rej) => w.require(['boot'], res, rej));
+    const st = boot.getState();
+    boot.setState({ ...st, game_values: { ...st.game_values, cash_value: 10_000 } });
+    const eng = await new Promise<any>((res, rej) => w.require(['LocalEngine'], res, rej));
+    await eng.buyPerp('Imperium', 'contact035');
+    await eng.buyPerp('Imperium', 'agent002');
+  });
+  await page.reload();
+  await bootGame(page);
+
+  await page.evaluate(() => {
+    const $ = (window as any).jQuery;
+    const game = (window as any).__dd._app.game;
+    const a = game.getById('contact035').renderNode;
+    const b = game.getById('agent002').renderNode;
+    // Press A, release outside it, then press B while A's timer is pending.
+    a.jdomelem.trigger($.Event('mousedown', { pageX: 100, pageY: 100 }));
+    $(window).trigger($.Event('mouseup', { pageX: 400, pageY: 300 }));
+    b.jdomelem.trigger($.Event('mousedown', { pageX: 200, pageY: 200 }));
+  });
+  await page.waitForTimeout(500);
+
+  const listening = await page.evaluate(() => {
+    const game = (window as any).__dd._app.game;
+    const a = game.getById('contact035').renderNode;
+    return a.useDragHandler.listeners.includes(a);
+  });
+  expect(listening).toBe(false);
+});
