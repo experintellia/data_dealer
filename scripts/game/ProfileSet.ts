@@ -3,7 +3,19 @@
 // Database queue.  Extracted from scripts/Game.js's IIFE in PR 9 of
 // issue #147.
 
+import * as bootMod from '../boot.js';
 import { GameNode, type GameNodeConfig } from './GameNode.js';
+
+/** The player's seen data points, from the listener-applied state.
+ *  `groot.raw_data` is the load-time snapshot and never sees a later
+ *  markTokenSeen, so it is only the fallback before boot. */
+function tokensSeen(groot: { raw_data?: { tokens_seen?: Record<string, unknown> } }) {
+  try {
+    return bootMod.getState().tokens_seen ?? {};
+  } catch {
+    return groot.raw_data?.tokens_seen ?? {};
+  }
+}
 
 interface TokenInput {
   gestalt?: string;
@@ -163,8 +175,7 @@ export class ProfileSet extends GameNode {
           (token.gestalt ? groot.DBTokensAbsolute[token.gestalt] : undefined) || 0;
       }
       if (this.markNew) {
-        const seenMap: Record<string, unknown> =
-          (groot.raw_data && groot.raw_data.tokens_seen) || {};
+        const seenMap: Record<string, unknown> = tokensSeen(groot);
         if (
           token.gestalt &&
           !Object.prototype.hasOwnProperty.call(groot.DBTokens, token.gestalt) &&
@@ -229,7 +240,7 @@ export class ProfileSet extends GameNode {
 
   updateNewMarker(): void {
     const groot = this.GameRoot;
-    const seenMap: Record<string, unknown> = (groot.raw_data && groot.raw_data.tokens_seen) || {};
+    const seenMap: Record<string, unknown> = tokensSeen(groot);
     this.tokens_set.forEach((token) => {
       if (
         token.gestalt &&

@@ -31,6 +31,7 @@ import {
   TokenTile,
   fireAction,
   isMobileWidth,
+  markTokenSeenOnOpen,
   openSubpopDialog,
 } from './perpShared.js';
 
@@ -590,6 +591,7 @@ export function ProjectPopup({ vm: initialVm, bridge, onClose, popup }: ProjectP
   const [openToken, setOpenToken] = useState<string | null>(null);
   const handleOpenToken = useCallback(
     (gestalt: string) => {
+      markTokenSeenOnOpen(popup, vm.tokens, gestalt);
       if (isMobileWidth()) {
         const token = vm.tokens.find((t) => t.gestalt === gestalt);
         if (token) openSubpopDialog(TokenSubpopDialog, { token });
@@ -597,7 +599,7 @@ export function ProjectPopup({ vm: initialVm, bridge, onClose, popup }: ProjectP
         setOpenToken(gestalt);
       }
     },
-    [vm.tokens]
+    [vm.tokens, popup]
   );
   // Powerup-tab subpop state. `selPkey` = which category's buy Selector
   // is open; `subId` = a card open on top (sell `<pkey><slot>`,
