@@ -1625,9 +1625,9 @@ export function buyPerp(
     return Promise.resolve({ result: { error: 1 } });
   }
 
-  // Roots ("Imperium", "Database") are always valid.  Other paths are checked
-  // against state.nodes; if not found we still allow the call (single-tenant,
-  // client already guards this) so that pre-loaded seed nodes don't block buys.
+  // Roots ("Imperium", "Database") are always valid.  Any other parent must
+  // be in state.nodes: an unknown parent would skip the provided_perps,
+  // required_providers and ProxyPerp slot checks below.
   var parentNode: GameNode | null = null;
   if (parentPath !== 'Imperium' && parentPath !== 'Database') {
     var nodes = state.nodes || [];
@@ -1638,6 +1638,7 @@ export function buyPerp(
         break;
       }
     }
+    if (!parentNode) return Promise.resolve({ result: { error: 1 } });
   }
 
   // Only validate provided_perps when we can resolve the parent's type definition.
