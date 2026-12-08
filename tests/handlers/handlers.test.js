@@ -1189,6 +1189,22 @@ describe('buyPerp — happy path (contact gestalt)', () => {
     expect(s.db_queue[0].origin).toBe('Imperium.contact001');
   });
 
+  it('leaves locked data points (amount 0) out of the first batch, like dd_app', async () => {
+    // project001's ruleset tokens include seven with amount 0 that only an
+    // upgrade unlocks (token011, token012, token064, token065, token129,
+    // token130, token132). dd_app chargecollect.getTokensMap keeps amount > 0.
+    const { result } = await buyPerp('Imperium', 'project001');
+    expect(result.error).toBeUndefined();
+    const tokensMap = result.profile_set.profile_set.tokens_map;
+    expect(Object.keys(tokensMap).length).toBeGreaterThan(0);
+    for (const [gestalt, t] of Object.entries(tokensMap)) {
+      expect(t.amount, gestalt).toBeGreaterThan(0);
+    }
+    expect(tokensMap).not.toHaveProperty('token011');
+    const queued = getState().db_queue.find((e) => e.origin === 'Imperium.project001');
+    expect(queued.profile_set.tokens_map).toEqual(tokensMap);
+  });
+
   it('game_id is stable and unique across two buys', async () => {
     const r1 = await buyPerp('Imperium', 'contact001');
     // city002: required_level 1, price 0 — always accessible
