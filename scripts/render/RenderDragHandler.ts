@@ -5,6 +5,7 @@
 // jQuery `$` global and the previously-extracted RenderSet.
 
 import { OrderedSet } from '../game/OrderedSet.js';
+import { getRenderJQuery } from './_jqueryShim.js';
 
 // Module-load DOM-availability probes; both values are fixed for the
 // lifetime of this realm.
@@ -80,11 +81,7 @@ export class RenderDragHandler {
     [];
 
   constructor() {
-    const $ = globalThis.jQuery ?? globalThis.$;
-    if (!$) {
-      throw new Error('RenderDragHandler requires the jQuery global to be loaded.');
-    }
-    this.jdomelem = $(window) as unknown as JQueryEventTarget;
+    this.jdomelem = getRenderJQuery('RenderDragHandler')(window) as unknown as JQueryEventTarget;
     this.domelem = window;
     this.scale = 1;
     this.listeners = [];
