@@ -1267,9 +1267,15 @@ export class GameRoot extends GameNode {
       }
       const r = data.result;
       if (r.error !== undefined) {
-        // Probably no cash
-        if (this.renderPopup && this.renderPopup.open) {
-          this.renderPopup.trigger('no_cash');
+        // Probably no cash.  Karma is bought from the karma popup
+        // (renderPopup) or from the karma-incident notification.
+        const popup = this.renderPopup?.open
+          ? this.renderPopup
+          : this.notificationPopup?.open
+            ? this.notificationPopup
+            : undefined;
+        if (popup) {
+          popup.trigger('no_cash');
         } else {
           this.renderNode?.FXNoCash?.();
         }
