@@ -20,7 +20,7 @@ import { now as clockNow } from './clock.js';
 import type { UpgradeValuesShape } from './game/ProfileSet.js';
 import { injectTranslations } from './inject-translations.js';
 import { materialize } from './materializer.js';
-import { applyDelta, buildSaveFile, parseSaveFile } from './state.js';
+import { applyDelta, buildSaveFile, buildTokenMap, parseSaveFile } from './state.js';
 import type {
   ChargingEntry,
   Delta,
@@ -2056,19 +2056,6 @@ function _seedMissionGoals(state: LocalState): LocalState {
   return Object.assign({}, state, { mission_goals: repairedGoals });
 }
 
-// gestalt → instance_data.amount for every TokenPerp node, mirroring
-// the GameRoot.DBTokens map the UI keys upgrade math against.
-function _buildTokenMap(nodes: GameNode[] | undefined): Record<string, number> {
-  var out: Record<string, number> = {};
-  (nodes || []).forEach(function (n) {
-    if (n.game_type === 'TokenPerp' && n.gestalt && n.instance_data) {
-      var amt = (n.instance_data as NodeInstanceData).amount;
-      out[n.gestalt] = typeof amt === 'number' ? amt : 0;
-    }
-  });
-  return out;
-}
-
 // current_amount math mirrors TokenPerp.setAmount → DBTokensAbsolute
 // (Game.js:5439) so the LocalEngine and UI agree on completion.
 function _advanceIntegrateProfilesMissions(
@@ -2082,7 +2069,7 @@ function _advanceIntegrateProfilesMissions(
     return { missions: null, mission_goals: goals, active_missions: activeMissions };
   }
 
-  var amountByGestalt = _buildTokenMap(nodes);
+  var amountByGestalt = buildTokenMap(nodes);
 
   var changed = false;
   var updatedGoals = goals.map(function (goal) {
@@ -2547,7 +2534,7 @@ function _chargePerp(
   // analyzed". Other perp types never read this, so skip the work.
   var lastUpgradeData: UpgradeValuesShape | undefined =
     node.game_type === 'TokenPerp'
-      ? { profiles_value: gv.profiles_value || 0, token_map: _buildTokenMap(nodes) }
+      ? { profiles_value: gv.profiles_value || 0, token_map: buildTokenMap(nodes) }
       : undefined;
 
   var chargeResult: { amount: number; last_upgrade_data?: UpgradeValuesShape } = {
@@ -2604,9 +2591,11 @@ function _chargePerp(
 
   _persistDelta(
     _mkDelta(state.addr, 'chargePerp', [path], {
-      chargeEntry: chargeEntry,
-      cashDelta: chargeCost,
-      xpInc: xpInc,
+      // The reducer rebuilds last_upgrade_data from the state it applies to
+      // (the same state this handler read), so the token map, which grows
+      // with the database, stays off the wire.  The local chargeEntry keeps
+      // it for the node_ready event below.
+      chargeEntry: Object.assign({}, chargeEntry, { result: { amount: chargeResult.amount } }),
       game_values: newGv,
       missions: chargeMissionResult.missions || null,
     })
@@ -3235,13 +3224,19 @@ function _integrateCollected(
     active_missions: missionResult.active_missions,
   });
 
-  // Persist delta for webxdc replay; result carries full state for the reducer.
+  // Persist delta for webxdc replay.  Only each touched token's new share
+  // goes on the wire (absolute, so a replayed or repeated delta lands the
+  // same); sending whole nodes made this update grow with tokens × tokens.
+  var shares: Record<string, number> = {};
+  updatedNodes.forEach(function (u) {
+    if (u.gestalt) shares[u.gestalt] = (u.instance_data as NodeInstanceData).amount || 0;
+  });
   _persistDelta(
     _mkDelta(state.addr, 'integrateCollected', [collectId], {
       increment: increment,
       dup: dup,
       game_values: newGv,
-      nodes: updatedNodes,
+      shares: shares,
       missions: missionResult.missions,
     })
   );
