@@ -469,6 +469,62 @@ function _seededRand(seed: number): number {
   return s / 0xffffffff;
 }
 
+/**
+ * A ClientPerp's payout, ported from dd_app CollectableClient
+ * (chargecollect.py getPerpChargeData).  The client popup shows the same
+ * formula (ClientPerp.getIncome), so the player is paid what they were shown:
+ *   karma × round(income_base + (Σ db[token]·amount/10000 × dbFill)^0.6
+ *                               × income_base × income_factor/1000)
+ * db[token] is the Database share (%) of each consumed data point.  dbFill
+ * sums, over owned cities, the city's origin-token share × profiles_value /
+ * the city's profiles_max.  karma = min(1, (karma + 100)/200 + 0.5).
+ */
+function _clientIncome(
+  typeData: PerpTypeData,
+  instanceData: NodeInstanceData,
+  nodes: GameNode[],
+  gv: GameValues,
+  ruleset: Ruleset
+): number {
+  var pick = function (key: string): unknown {
+    var inst = (instanceData as Record<string, unknown>)[key];
+    return inst !== undefined ? inst : (typeData as Record<string, unknown>)[key];
+  };
+  var incomeBase = Number(pick('income_base')) || 0;
+  var incomeFactor = Number(pick('income_factor')) || 0;
+  var consumed = (pick('consumed_tokens') || []) as Array<{ gestalt?: string; amount?: number }>;
+
+  var db: Record<string, number> = {};
+  var cities: Record<string, true> = {};
+  for (var i = 0; i < nodes.length; i++) {
+    var n = nodes[i];
+    if (!n || !n.gestalt) continue;
+    if (n.game_type === 'TokenPerp') db[n.gestalt] = Number(n.instance_data?.amount) || 0;
+    else if (n.game_type === 'CityPerp') cities[n.gestalt] = true;
+  }
+
+  var sum = 0;
+  for (var c = 0; c < consumed.length; c++) {
+    var t = consumed[c];
+    if (t && t.gestalt) sum += ((db[t.gestalt] || 0) * (t.amount || 0)) / 10000;
+  }
+
+  var dbFill = 0;
+  var profiles = gv.profiles_value || 0;
+  for (var og in ruleset.tokens) {
+    var city = ruleset.tokens[og]?.type_data?.origin_gestalt;
+    if (typeof city !== 'string' || !cities[city]) continue;
+    var cityMax = Number(ruleset.perps[city]?.type_data?.profiles_max) || 0;
+    if (cityMax > 0) dbFill += (((db[og] || 0) / 100) * profiles) / cityMax;
+  }
+
+  var karmaFactor = Math.min(1, ((gv.karma_value || 0) + 100) / 200 + 0.5);
+  var amount = (sum * dbFill) ** 0.6;
+  return Math.trunc(
+    karmaFactor * Math.round(incomeBase + amount * incomeBase * (incomeFactor / 1000))
+  );
+}
+
 function _getVariatedAmount(baseAmount: number, ts: number, path: string): number {
   var seed = ((ts & 0xffffffff) ^ _djb2(path)) >>> 0;
   var rand = _seededRand(seed); // uniform 0..1
@@ -2462,7 +2518,10 @@ function _chargePerp(
       : undefined;
 
   var chargeResult: { amount: number; last_upgrade_data?: UpgradeValuesShape } = {
-    amount: _getVariatedAmount(baseAmount, now, path),
+    amount:
+      node.game_type === 'ClientPerp'
+        ? _clientIncome(typeData, instanceData, nodes, gv, ruleset)
+        : _getVariatedAmount(baseAmount, now, path),
   };
   if (lastUpgradeData) chargeResult.last_upgrade_data = lastUpgradeData;
 

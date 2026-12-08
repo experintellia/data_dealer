@@ -988,3 +988,95 @@ describe('chargePerp — mission003 charge_perp goal completion (end-to-end)', (
     expect(goal.complete).toBe(false);
   });
 });
+
+// ── ClientPerp income: database coverage, DB fill and karma ─────────────────
+//
+// The client popup shows income as dd_app's CollectableClient formula:
+//   karma × round(income_base + (Σ db[token]·amount/10000 × dbFill)^0.6
+//                               × income_base × income_factor/1000)
+// with dbFill = Σ over owned cities (origin token share × profiles_value /
+// city profiles_max).  The engine used to pay income_base ±5% regardless,
+// so better data never paid more and the popup number was not what you got.
+// client002: income_base 1050, income_factor 143, consumes token053 ×100.
+
+describe('chargePerp — ClientPerp pays the income the popup shows', () => {
+  const PATH = 'Imperium.city002.pusher004.client002';
+  const tokenNode = (gestalt, amount) =>
+    _mkNode('TokenPerp', `Database.${gestalt}`, { amount: amount });
+
+  function setup({ karma = 0, tokens = [], cities = [], profiles = 0 }) {
+    setOverride(FIXED_NOW);
+    setState(
+      Object.assign({}, freshState('test@local'), {
+        nodes: [
+          _mkNode('ClientPerp', PATH),
+          ...cities.map((c) => _mkNode('CityPerp', `Imperium.${c}`)),
+          ...tokens.map(([g, a]) => tokenNode(g, a)),
+        ],
+        game_values: Object.assign({}, BASE_GV, {
+          cash_value: 300,
+          ap_snapshot: 6,
+          karma_value: karma,
+          profiles_value: profiles,
+        }),
+      })
+    );
+  }
+  const charged = async () => {
+    await chargePerp(PATH);
+    return getState().nodes_charging[0].result.amount;
+  };
+
+  afterEach(() => {
+    clearOverride();
+  });
+
+  it('pays exactly income_base with an empty database and neutral karma', async () => {
+    setup({});
+    expect(await charged()).toBe(1050);
+  });
+
+  it('halves the payout at karma -100', async () => {
+    setup({ karma: -100 });
+    expect(await charged()).toBe(525);
+  });
+
+  it('pays more for consumed data, scaled by the city fill', async () => {
+    // token053 at 50 %, origin001 (city002's origin token) at 80 % of
+    // 1 000 000 profiles.  Expected value computed independently:
+    // (0.5 × (0.8e6 / 2915918))^0.6 → round(1050 + a·1050·0.143) = 1096.
+    setup({
+      cities: ['city002'],
+      tokens: [
+        ['token053', 50],
+        ['origin001', 80],
+      ],
+      profiles: 1_000_000,
+    });
+    expect(await charged()).toBe(1096);
+  });
+
+  it('applies the karma factor to the data bonus too', async () => {
+    setup({
+      karma: -50,
+      cities: ['city002'],
+      tokens: [
+        ['token053', 50],
+        ['origin001', 80],
+      ],
+      profiles: 1_000_000,
+    });
+    expect(await charged()).toBe(822);
+  });
+
+  it('ignores the origin share of a city the player does not own', async () => {
+    setup({
+      tokens: [
+        ['token053', 50],
+        ['origin001', 80],
+      ],
+      profiles: 1_000_000,
+    });
+    expect(await charged()).toBe(1050);
+  });
+});
