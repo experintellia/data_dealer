@@ -1094,10 +1094,15 @@ export class GameRoot extends GameNode {
   }
 
   setAP(num?: number, silent?: boolean): void {
+    const wasFull = this.ap_value >= this.xp_level.ap_max;
     if (num !== undefined) this.ap_value = num;
     if (this.ap_value > this.xp_level.ap_max) {
       this.ap_value = this.xp_level.ap_max;
     }
+    // The engine pauses the regen clock while AP is full (materializer.ts):
+    // dropping below max starts a whole interval, so restart the local
+    // ticker too, or the bar shows a refill the engine hasn't granted yet.
+    if (wasFull && this.ap_value < this.xp_level.ap_max) this.APTicker?.reset();
     const sb = this.data.status_bar;
     if (!sb) return;
     // Only clip AP display: internally it can be -1 since that's the

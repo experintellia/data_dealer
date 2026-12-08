@@ -122,6 +122,9 @@ export interface LocalState {
   active_missions: string[];
   /** Monotonic epoch-ms timestamp; guards against clock-skew rewinding progress. */
   last_seen_ts: number;
+  /** Highest `seq` among this player's own applied updates; the next
+   *  update sent gets last_seq + 1.  Absent in older saves (= 0). */
+  last_seq?: number;
   /** Monotonic node-id counter; incremented by buyPerp. */
   node_counter: number;
   integrated_ids: Record<string, boolean>;
@@ -150,6 +153,9 @@ export interface Delta {
   ts?: number;
   /** Random per-delta id; lets the sender wait for its own echo (boot.ts expectEcho). */
   id?: string;
+  /** Per-player update counter: 1, 2, 3 … (LocalEngine _persistDelta).
+   *  Peer rows keep the highest; older history has none. */
+  seq?: number;
   /** Carried by setLocale deltas. */
   locale?: string;
 }
@@ -893,10 +899,20 @@ function _applyPeerDelta(state: LocalState, delta: Delta): LocalState {
   var peers = state.peers || {};
   var existing: PeerEntry = peers[addr] || {};
 
-  // Stale-delta guard: skip if this delta is older than the last we recorded.
+  // Stale-delta guard, so a row converges whatever the arrival order.  Order
+  // by the player's update counter `seq` when both sides have one: `ts` is
+  // the sender's wall clock, and one far-future ts would freeze the row.
+  // A tie (the same seq from two of the player's devices) goes to the later
+  // ts.  Older history without seq falls back to ts alone.
+  var prevSeq = typeof existing.last_seen_serial === 'number' ? existing.last_seen_serial : null;
   var prevTs =
     typeof existing.last_seen_ts === 'number' ? existing.last_seen_ts : Number.NEGATIVE_INFINITY;
-  if (typeof delta.ts === 'number' && delta.ts < prevTs) return state;
+  if (typeof delta.seq === 'number' && prevSeq !== null) {
+    if (delta.seq < prevSeq) return state;
+    if (delta.seq === prevSeq && typeof delta.ts === 'number' && delta.ts < prevTs) return state;
+  } else if (typeof delta.ts === 'number' && delta.ts < prevTs) {
+    return state;
+  }
 
   var peer: PeerEntry = Object.assign({}, existing);
 
@@ -918,7 +934,8 @@ function _applyPeerDelta(state: LocalState, delta: Delta): LocalState {
   }
 
   if (typeof delta.ts === 'number') peer.last_seen_ts = delta.ts;
-  if (!('last_seen_serial' in peer)) peer.last_seen_serial = null;
+  if (typeof delta.seq === 'number') peer.last_seen_serial = delta.seq;
+  else if (!('last_seen_serial' in peer)) peer.last_seen_serial = null;
 
   var newPeers = Object.assign({}, peers);
   newPeers[addr] = peer;
@@ -982,10 +999,18 @@ export function applyDelta(state: LocalState, delta: any): LocalState {
   // Guard 5: dispatch
   var reducer = reducers[delta.op];
   if (!reducer) {
-    return next;
+    return _withLastSeq(next, delta as Delta);
   }
   // Guard 6: drop a result that loadGame / the materializer couldn't iterate.
   // ponytail: rescans the whole state per delta, O(nodes); cheap at game sizes.
   var out = reducer(next, delta as Delta);
-  return _isSaveState(out) ? out : next;
+  var result = _isSaveState(out) ? out : next;
+  // Track the own update counter after the reducer, so no reducer (e.g.
+  // importSave replacing the state) can move it backwards.
+  return _withLastSeq(result, delta as Delta);
+}
+
+function _withLastSeq(state: LocalState, delta: Delta): LocalState {
+  if (typeof delta.seq !== 'number' || delta.seq <= (state.last_seq || 0)) return state;
+  return Object.assign({}, state, { last_seq: delta.seq });
 }

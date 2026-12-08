@@ -552,3 +552,54 @@ describe('property — random delta sequences', () => {
     }
   });
 });
+
+// ── AP regen pauses while AP is full ─────────────────────────────────────────
+//
+// Simon (Dec 2026): the regen clock must not run while energy is full.  It
+// used to keep ticking in the background (as dd_app's calculateAP did), so
+// spending from full could refill a point within seconds.  Now a full bar
+// parks the clock at `now`; the first spend below max starts a full interval.
+
+describe('AP regen — clock paused while AP is full', () => {
+  const gv = (over) => ({
+    ap_snapshot: 20,
+    ap_update: 0,
+    ap_inc_value: 1,
+    ap_inc_interval: 60_000,
+    ap_max: 20,
+    ...over,
+  });
+
+  it('parks ap_update at now while AP is full', () => {
+    const r = materialize(baseState({ game_values: gv() }), 150_000);
+    expect(r.state.game_values.ap_snapshot).toBe(20);
+    expect(r.state.game_values.ap_update).toBe(150_000);
+  });
+
+  it('parks the clock at now once regen fills the bar', () => {
+    // 19 AP at t=0; the 20th arrives at 60 s; at 150 s the bar is full.
+    const r = materialize(baseState({ game_values: gv({ ap_snapshot: 19 }) }), 150_000);
+    expect(r.state.game_values.ap_snapshot).toBe(20);
+    expect(r.state.game_values.ap_update).toBe(150_000);
+  });
+
+  it('a spend from full waits a whole interval for the next point', () => {
+    // Full since t=0.  Spend at t=150 s (a handler materializes first, then
+    // stores ap_snapshot - 1 with the materialized ap_update).
+    const atSpend = materialize(baseState({ game_values: gv() }), 150_000).state;
+    const spent = {
+      ...atSpend,
+      game_values: { ...atSpend.game_values, ap_snapshot: 19 },
+    };
+    // The old background clock (running since t=0) refilled at 180 s, only
+    // 30 s after the spend.  Now the point comes back at 150 + 60 = 210 s.
+    expect(materialize(spent, 205_000).state.game_values.ap_snapshot).toBe(19);
+    expect(materialize(spent, 210_000).state.game_values.ap_snapshot).toBe(20);
+  });
+
+  it('keeps the partial tick while AP is below max', () => {
+    const r = materialize(baseState({ game_values: gv({ ap_snapshot: 5 }) }), 150_000);
+    expect(r.state.game_values.ap_snapshot).toBe(7);
+    expect(r.state.game_values.ap_update).toBe(120_000);
+  });
+});
