@@ -10,7 +10,6 @@
 // Extracted from scripts/Game.js's IIFE in PR 16 of issue #147.
 
 import { type RenderApi, getRender } from '../Render.js';
-import appModule from '../app.js';
 import { TokenPopup } from '../components/popups/TokenPopup.js';
 import { toKSNum } from '../dd-helpers.js';
 import { type GameNodeConfig, getByGestalt } from './GameNode.js';
@@ -280,36 +279,17 @@ export class TokenPerp extends GamePerp {
       else rnode?.FXNoAP?.();
       return;
     }
-    if (gnode.states.chargeRunning || !gnode.states.idle || gnode.states.zeroresult) return;
-    const chargeFn = appModule.getApplication().remote.chargePerp;
-    if (!chargeFn) return;
-    const path = gnode.path || '';
-    const call = chargeFn(path);
-    call
-      .done(function (data) {
-        if (!data.result) {
-          gnode._serverError(data);
-          return;
-        }
-        const r = data.result;
-        if (r.error) {
-          groot.reconcileAP(r);
-          const popup = gnode.renderPopup as RenderPopupLike | undefined;
-          if (popup?.open) popup.trigger('no_AP');
-          else rnode?.FXAP?.();
-          return;
-        }
+    if (gnode.states.zeroresult) return;
+    gnode._sendCharge({
+      onError(r) {
+        groot.reconcileAP(r);
         const popup = gnode.renderPopup as RenderPopupLike | undefined;
-        popup?.trigger('popup_close');
-        groot.updateGameValues(r.game_values || {}, r.levelup === true, r.missions);
+        if (popup?.open) popup.trigger('no_AP');
+        else rnode?.FXAP?.();
+      },
+      onCharged() {
         rnode?.FXCharge?.('AP');
         rnode?.DecoratorGear?.remove();
-        gnode.markTimer({
-          duration: r.duration ?? 0,
-          serverTime: 0,
-          serverStart: 0,
-        });
-
         let wait = 300;
         const dataRec = (gnode.data || {}) as { contained_tokens?: { gestalt: string }[] };
         (dataRec.contained_tokens || []).forEach((t) => {
@@ -332,10 +312,8 @@ export class TokenPerp extends GamePerp {
             wait += 150;
           }
         });
-      })
-      .fail(function (data) {
-        gnode._serverError(data);
-      });
+      },
+    });
   }
 
   collect(): void {
@@ -348,105 +326,68 @@ export class TokenPerp extends GamePerp {
       return;
     }
     const popup = gperp.renderPopup as RenderPopupLike | undefined;
-    deco.setClickable(false);
-    deco.setFrame('active');
-    deco.FXPulse();
-    const collectFn = appModule.getApplication().remote.collectPerp;
-    if (!collectFn) return;
-    const path = gperp.path || '';
-    const call = collectFn(path);
-    call
-      .done(function (data) {
-        if (data.result?.result) {
-          if (popup) popup.trigger('popup_close');
-          // FIXME: compile for checkNotifications
-          groot.getDatabase()?.compileSuperTokens();
-          if (data.result.result.token_upgraded_amount === undefined) return;
-          gperp.setAmount(data.result.result.token_upgraded_amount);
-          groot.updateGameValues(
-            data.result.game_values || {},
-            data.result.levelup === true,
-            data.result.missions
-          );
-          deco.FXSuck(function () {
-            const Render = getRender() as Pick<RenderApi, 'DecoratorGear'>;
-            const rn = gperp.renderNode as TokenRenderNodeLike | undefined;
-            rn?.addDecorator?.(new Render.DecoratorGear());
-            gperp.updateGear();
-            rn?.DecoratorGear?.FXSproing();
-            delete gperp.renderReady;
-            window.setTimeout(function () {
-              groot.getDatabase()?.checkNotifications();
-              groot.updateGears();
-            }, 2000);
-          });
-
-          let wait = 0;
-          const dataRec = (gperp.data || {}) as {
-            contained_tokens?: { gestalt: string }[];
-            absoluteInc?: number;
-          };
-          // FX WITH CABLES — animate cable removal to each contained token.
-          (dataRec.contained_tokens || []).forEach((t) => {
-            const ct = getByGestalt(t.gestalt);
-            const ctRn = ct?.renderNode as RenderNodeLike | undefined;
-            if (ct && ctRn) {
-              const w = wait;
-              window.setTimeout(function () {
-                (gperp.renderNode as TokenRenderNodeLike | undefined)?.cableAnimatedRemove?.(ctRn);
-              }, w + 200);
-              wait += 200;
-            }
-          });
-          // FIXME when previous was 0 there's something wrong here...
-          const text = `+${toKSNum(dataRec.absoluteInc ?? 0)}`;
+    gperp._sendCollect(
+      deco,
+      function (r) {
+        if (popup) popup.trigger('popup_close');
+        // FIXME: compile for checkNotifications
+        groot.getDatabase()?.compileSuperTokens();
+        if (r.result.token_upgraded_amount === undefined) return;
+        gperp.setAmount(r.result.token_upgraded_amount);
+        groot.updateGameValues(r.game_values || {}, r.levelup === true, r.missions);
+        deco.FXSuck(function () {
+          const Render = getRender() as Pick<RenderApi, 'DecoratorGear'>;
+          const rn = gperp.renderNode as TokenRenderNodeLike | undefined;
+          rn?.addDecorator?.(new Render.DecoratorGear());
+          gperp.updateGear();
+          rn?.DecoratorGear?.FXSproing();
+          delete gperp.renderReady;
           window.setTimeout(function () {
-            (gperp.renderNode as TokenRenderNodeLike | undefined)?.FXSpinner?.(
-              { text, duration: wait },
-              function () {
-                gperp.updateRenderAmount();
-              }
-            );
-          }, 800);
-          // FIXME Merge to DB
-          gperp.setState('idle', true);
-        } else if (data.result?.error) {
-          groot.reconcileAP(data.result);
-          deco.FXNoAP();
-          deco.FXStop();
-          deco.setClickable(true);
-          deco.setFrame('normal');
-        } else {
-          gperp._serverError(data);
-        }
-      })
-      .fail(function () {
-        deco.FXError();
-        deco.FXStop();
-        deco.setClickable(true);
-        deco.setFrame('normal');
-      });
+            groot.getDatabase()?.checkNotifications();
+            groot.updateGears();
+          }, 2000);
+        });
+
+        let wait = 0;
+        const dataRec = (gperp.data || {}) as {
+          contained_tokens?: { gestalt: string }[];
+          absoluteInc?: number;
+        };
+        // FX WITH CABLES — animate cable removal to each contained token.
+        (dataRec.contained_tokens || []).forEach((t) => {
+          const ct = getByGestalt(t.gestalt);
+          const ctRn = ct?.renderNode as RenderNodeLike | undefined;
+          if (ct && ctRn) {
+            const w = wait;
+            window.setTimeout(function () {
+              (gperp.renderNode as TokenRenderNodeLike | undefined)?.cableAnimatedRemove?.(ctRn);
+            }, w + 200);
+            wait += 200;
+          }
+        });
+        // FIXME when previous was 0 there's something wrong here...
+        const text = `+${toKSNum(dataRec.absoluteInc ?? 0)}`;
+        window.setTimeout(function () {
+          (gperp.renderNode as TokenRenderNodeLike | undefined)?.FXSpinner?.(
+            { text, duration: wait },
+            function () {
+              gperp.updateRenderAmount();
+            }
+          );
+        }, 800);
+        // FIXME Merge to DB
+        gperp.setState('idle', true);
+      },
+      function () {
+        deco.FXNoAP();
+      }
+    );
   }
 
   override markReady(): void {
-    const gperp = this;
     // Idempotent: a duplicate node_ready must not stack a 2nd DecoratorReady.
-    if (gperp.renderReady) return;
-    gperp.setState('idle', false);
-    gperp.setState('chargeRunning', false);
-    const timer = gperp.renderTimer as { FXPuff?(): void } | undefined;
-    timer?.FXPuff?.();
-    const Render = getRender() as Pick<RenderApi, 'DecoratorReady'>;
-    const rn = this.renderNode as RenderNodeLike | undefined;
-    const deco = rn?.addDecorator?.(new Render.DecoratorReady({ mode: 'gear' })) as
-      | DecoratorReadyLike
-      | undefined;
-    if (!deco) return;
-    this.renderReady = deco;
-    deco.FXSproing();
-    deco.on('vclick', function (e: unknown) {
-      TokenPerp._stopProp(e);
-      gperp.collect();
-    });
+    if (this.renderReady) return;
+    const deco = this._showReady<DecoratorReadyLike>(() => this.collect(), { mode: 'gear' });
+    if (deco) this.renderReady = deco;
   }
 }
