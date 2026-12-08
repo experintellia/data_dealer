@@ -196,11 +196,15 @@ jobs:
 
   playwright:
     name: Playwright e2e tests
-    # Pinned: ubuntu-latest now resolves to 26.04, where Playwright 1.56
-    # refuses to install Chromium ("does not support chromium on
-    # ubuntu26.04-x64").  Move to ubuntu-latest after a Playwright upgrade
-    # that supports it.
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
+    # The official image pins the Chromium build and the fonts, so the
+    # screenshot baselines (rendered in the same image, see
+    # update-screenshots.yml) match here.  Keep the tag equal to the
+    # @playwright/test version in pnpm-lock.yaml; tests/toolchain.test.js
+    # checks that.
+    container:
+      image: mcr.microsoft.com/playwright:v1.56.1-noble
+      options: --user 1001
     permissions:
       pull-requests: write
 
@@ -219,14 +223,14 @@ jobs:
       - name: Install dependencies
         run: pnpm install
 
-      # Ensure the Chromium binary (and its system deps) is present.
-      # In this CI environment PLAYWRIGHT_BROWSERS_PATH points to a pre-populated
-      # directory, so this is normally a no-op; on a clean runner it downloads
-      # the required revision.
-      - name: Install Playwright browsers
-        run: pnpm exec playwright install --with-deps chromium
+      - name: Build the HQ .xdc
+        run: pnpm build
 
+      # Against the unpacked .xdc (tools/serve-xdc.mjs), not the dev server,
+      # so the suite tests what ships.
       - name: Run Playwright e2e tests
+        env:
+          E2E_XDC: data-dealer-hq.xdc
         run: pnpm test:e2e
 
       - name: Upload Playwright traces and screenshots on failure

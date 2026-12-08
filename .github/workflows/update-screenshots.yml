@@ -1,0 +1,61 @@
+name: Update screenshot baselines
+
+# Re-renders the tests/e2e/dialog-screenshots.spec.ts baselines in the same
+# Playwright image as the e2e job in test.yml, and commits any that changed
+# to the branch it runs on.  Use it after a deliberate visual change:
+# Actions → "Update screenshot baselines" → Run workflow → pick the branch.
+#
+# The commit is pushed with GITHUB_TOKEN, which does not start the Tests
+# workflow; push another commit (or re-run Tests) to check the PR.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update:
+    name: Re-render and commit baselines
+    if: github.ref != 'refs/heads/master'
+    runs-on: ubuntu-latest
+    # Same image (tag included) as the playwright job in test.yml.
+    container:
+      image: mcr.microsoft.com/playwright:v1.56.1-noble
+      options: --user 1001
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install
+
+      - name: Build the HQ .xdc
+        run: pnpm build
+
+      - name: Re-render the baselines
+        env:
+          E2E_XDC: data-dealer-hq.xdc
+        run: pnpm test:e2e tests/e2e/dialog-screenshots.spec.ts --update-snapshots
+
+      - name: Commit changed baselines
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add tests/e2e/dialog-screenshots.spec.ts-snapshots
+          if git diff --cached --quiet; then
+            echo "Baselines unchanged."
+            exit 0
+          fi
+          git diff --cached --stat
+          git commit -m "Update screenshot baselines"
+          git push
