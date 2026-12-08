@@ -26,7 +26,7 @@
     "@types/node": "^22.0.0",
     "@vitest/coverage-v8": "^3.0.0",
     "@webxdc/types": "^2.1.2",
-    "@webxdc/vite-plugins": "github:experintellia/vite-plugins#claude/indexeddb-webxdc-simulator-Oy3ii",
+    "@webxdc/vite-plugins": "github:experintellia/vite-plugins#ae3978e30fa35569083bfc16dac3746209eeeb96",
     "lefthook": "^2.1.6",
     "preact-render-to-string": "^6.7.0",
     "typescript": "^5.3.0",
