@@ -2723,8 +2723,14 @@ function _chargePerp(
       // The reducer rebuilds last_upgrade_data from the state it applies to
       // (the same state this handler read), so the token map, which grows
       // with the database, stays off the wire.  The local chargeEntry keeps
-      // it for the node_ready event below.
-      chargeEntry: Object.assign({}, chargeEntry, { result: { amount: chargeResult.amount } }),
+      // it for the node_ready event below.  tokens_map (contacts/projects)
+      // does travel: it is small, and it pins the data points to the
+      // upgrades owned when the charge started.
+      chargeEntry: Object.assign({}, chargeEntry, {
+        result: chargeResult.tokens_map
+          ? { amount: chargeResult.amount, tokens_map: chargeResult.tokens_map }
+          : { amount: chargeResult.amount },
+      }),
       game_values: newGv,
       missions: chargeMissionResult.missions || null,
     })
