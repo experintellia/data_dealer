@@ -56,6 +56,15 @@ function shuffleNeighbours(updates, rng) {
 }
 
 describe.each(SEEDS)('seed %i', (seed) => {
+  it('one device playing alone reports no gap, late update or fork', async () => {
+    const chat = makeChat();
+    await startPlayer(chat, ALICE);
+    await playRandom(makeRng(seed), 150);
+    expect(getSyncReport()).toEqual({ gaps: 0, late: 0, forks: 0, held: 0 });
+    await coldStart(chat);
+    expect(getSyncReport()).toEqual({ gaps: 0, late: 0, forks: 0, held: 0 });
+  });
+
   it('a device that received the updates reordered rebuilds the same game', async () => {
     const chat = makeChat();
     await startPlayer(chat, ALICE);
