@@ -3,7 +3,7 @@
 // …) extends.  Owns positioning,
 // transforms, opacity, the DOM/jQuery wrapper, the children/decorators
 // collections, and the click/drag wiring.
-// The `_instances` / `_ids` registry lives in scripts/render/renderRegistry.ts.
+// The `_ids` registry lives in scripts/render/renderRegistry.ts.
 // Injection seams for `setRenderNodeRegistry` and `setRenderNodeTickers`
 // have been retired in favor of direct imports.
 
@@ -13,7 +13,7 @@ import { RenderSet } from './RenderSet.js';
 import { RenderSlowTicker } from './RenderSlowTicker.js';
 import { type JQueryRenderElem, type JQueryRenderEvent, getRenderJQuery } from './_jqueryShim.js';
 import { resolveTween, tickerRemoveListener } from './renderCreatejsTicker.js';
-import { nodeCount, registerNode, unregisterNode } from './renderRegistry.js';
+import { nextNodeId, registerNode, unregisterNode } from './renderRegistry.js';
 
 // ── DOM / jQuery surface that Node touches ──────────────────────────────────
 //
@@ -203,7 +203,7 @@ export class RenderNode {
 
   init(config?: NodeConfig): void {
     const cfg: NodeConfig = config ?? {};
-    this._id = nodeCount();
+    this._id = nextNodeId();
     this.id = (cfg.id as string | undefined) ?? 'Node' + this._id;
     registerNode(this);
 
@@ -281,7 +281,7 @@ export class RenderNode {
       this.perpFrom.cables.remove(this);
     }
     this.jdomelem.remove();
-    unregisterNode(this._id);
+    unregisterNode(this);
   }
 
   addChild(child: RenderNode): RenderNode {
@@ -517,13 +517,14 @@ export class RenderNode {
       'px,' +
       this.transY +
       'px,0px)';
+    // Unprefixed transform / transform-style work in every WebView we run
+    // in (iOS 9+, Android Chromium).  backface-visibility only lost its
+    // prefix in Safari 15.4, so older iOS keeps the -webkit- one.
     this.css({
-      '-webkit-transform-style': 'preserve-3d',
+      'transform-style': 'preserve-3d',
       '-webkit-backface-visibility': 'hidden',
-      '-moz-transform-style': 'preserve-3d',
-      '-webkit-transform': transform,
-      '-moz-transform': transform,
-      '-transform': transform,
+      'backface-visibility': 'hidden',
+      transform,
     });
   }
 

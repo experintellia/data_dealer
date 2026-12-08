@@ -21,7 +21,7 @@ import type { JQueryLike, JQueryStatic } from '../../types/env.d.ts';
 import { type RenderApi, getRender } from '../Render.js';
 import appModule from '../app.js';
 import setup from '../setup.js';
-import { getTypeSettings } from '../type_settings.js';
+import { getTypeSettingsEntry } from '../type_settings.js';
 import type { GameRoot } from './GameRoot.js';
 import { OrderedSet } from './OrderedSet.js';
 import { mergeData } from './mergeData.js';
@@ -405,12 +405,11 @@ export class GameNode {
     const nodeType = this.getType() as Record<string, unknown> | undefined;
     if (nodeType) {
       if (data.game_type && data.type_data) {
-        const typeSettings = getTypeSettings() as Record<
-          string,
-          { type_data?: Record<string, unknown> }
-        >;
-        if (Object.prototype.hasOwnProperty.call(typeSettings, data.game_type)) {
-          const merged = mergeData(typeSettings[data.game_type]?.type_data, data.type_data);
+        const entry = getTypeSettingsEntry(data.game_type) as
+          | { type_data?: Record<string, unknown> }
+          | undefined;
+        if (entry) {
+          const merged = mergeData(entry.type_data, data.type_data);
           merged.gestalt = gestalt;
           merged.game_type = data.game_type;
           // expand powerup tokens with their type data

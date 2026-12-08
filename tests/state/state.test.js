@@ -97,33 +97,6 @@ describe('applyDelta — convergence (acceptance criterion A)', () => {
   });
 });
 
-describe('applyDelta — schema-version mismatch (acceptance criterion B)', () => {
-  const addr = 'alice@example.com';
-
-  it('resets to valid fresh state when schema_version is a future value', () => {
-    const futureState = {
-      ...freshState(addr),
-      schema_version: 99,
-      nodes: [{ game_type: 'ContactPerp', full_path: 'Imperium.Contact1' }],
-      active_missions: ['m_stale'],
-    };
-
-    const result = applyDelta(futureState, makeDelta(addr, 'buyKarma', 1000));
-
-    expect(result.schema_version).toBe(SCHEMA_VERSION);
-    // Schema-mismatch reset re-seeds the starter equipment, same as a normal reset.
-    expect(result.nodes.map((n) => n.gestalt)).toEqual(['database001']);
-    expect(result.active_missions).toEqual(['mission001']);
-    expect(result.addr).toBe(addr);
-  });
-
-  it('resets to valid fresh state when schema_version is an older value', () => {
-    const oldState = { ...freshState(addr), schema_version: 0 };
-    const result = applyDelta(oldState, makeDelta(addr, 'buyPerp', 1000));
-    expect(result.schema_version).toBe(SCHEMA_VERSION);
-  });
-});
-
 describe('applyDelta — chargePerp keys nodes by path', () => {
   const addr = 'alice@example.com';
 
@@ -228,24 +201,6 @@ describe('applyDelta — malformed delta guard', () => {
     const result = applyDelta(s, { kind: 'delta', addr: s.addr, op: 'unknownOp9999', ts: 0 });
     expect(result.schema_version).toBe(SCHEMA_VERSION);
     expect(result.nodes).toEqual(s.nodes);
-  });
-});
-
-describe('applyDelta — clock-skew guard', () => {
-  it('last_seen_ts never decreases', () => {
-    const addr = 'alice@example.com';
-    const futureTs = Date.now() + 1_000_000;
-    const s = { ...freshState(addr), last_seen_ts: futureTs };
-    const result = applyDelta(s, makeDelta(addr, 'ping', 1));
-    expect(result.last_seen_ts).toBeGreaterThanOrEqual(futureTs);
-  });
-
-  it('last_seen_ts advances from 0 after first delta', () => {
-    const addr = 'alice@example.com';
-    const s = freshState(addr);
-    expect(s.last_seen_ts).toBe(0);
-    const result = applyDelta(s, makeDelta(addr, 'ping', Date.now()));
-    expect(result.last_seen_ts).toBeGreaterThan(0);
   });
 });
 

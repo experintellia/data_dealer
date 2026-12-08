@@ -28,19 +28,11 @@
 import { createSequencer } from './sequencer.js';
 import type { Sequencer, SyncIssue, SyncReport } from './sequencer.js';
 import { applyDelta, freshState } from './state.js';
-import type { GameSeed, LocalState } from './state.js';
+import type { LocalState } from './state.js';
 
 export interface BootOptions {
   /** Override webxdc.selfAddr (useful for simulator / tests). */
   selfAddr?: string;
-  /** Override the default seed (object matching default_game.json shape). */
-  defaultGame?: GameSeed;
-  /** Called once after replay quiesces (#11 hook). */
-  materializer?: (state: LocalState) => void;
-  /** Called when the engine is ready. */
-  onReady?: (state: LocalState) => void;
-  /** Called per replayed update. */
-  onReplayProgress?: (serial: number, maxSerial: number) => void;
 }
 
 interface ReplayProgress {
@@ -107,7 +99,7 @@ export function boot(options?: BootOptions): Promise<LocalState> {
   // addr guard rejects any delta whose addr differs from state.addr, including
   // when state.addr is empty (closes #130); seeding it here ensures replayed
   // own-echoes are never dropped.
-  _currentState = freshState(selfAddr, opts.defaultGame);
+  _currentState = freshState(selfAddr);
 
   let listenerPromise: Promise<void> | null = null;
   if (typeof webxdc !== 'undefined' && webxdc) {
@@ -115,7 +107,7 @@ export function boot(options?: BootOptions): Promise<LocalState> {
     _sequencer = createSequencer(selfAddr, _applyIncoming, {
       onIssue: _notifySyncIssue,
       onLate: function (payload) {
-        _rebuildInSeqOrder(selfAddr, opts.defaultGame, payload);
+        _rebuildInSeqOrder(selfAddr, payload);
       },
       lastSeq: function () {
         return (_currentState && _currentState.last_seq) || 0;
@@ -132,13 +124,6 @@ export function boot(options?: BootOptions): Promise<LocalState> {
       const m = typeof update.max_serial === 'number' ? update.max_serial : s;
       if (s > _replayProgress.serial) _replayProgress.serial = s;
       if (m > _replayProgress.max_serial) _replayProgress.max_serial = m;
-      if (typeof opts.onReplayProgress === 'function') {
-        try {
-          opts.onReplayProgress(_replayProgress.serial, _replayProgress.max_serial);
-        } catch (_) {
-          /* never let the UI hook break replay */
-        }
-      }
     }, 0);
   }
 
@@ -151,10 +136,7 @@ export function boot(options?: BootOptions): Promise<LocalState> {
     // isn't in the history.  Apply it now rather than start without it.
     if (_sequencer) _sequencer.flush();
     _replayProgress.done = true;
-    const state = _state();
-    if (typeof opts.materializer === 'function') opts.materializer(state);
-    if (typeof opts.onReady === 'function') opts.onReady(state);
-    return state;
+    return _state();
   });
   return _bootPromise;
 }
@@ -168,13 +150,9 @@ export function boot(options?: BootOptions): Promise<LocalState> {
  * result is what the next cold start computes anyway, since the update is in
  * the history by then.  Rare, and linear in the history length.
  */
-function _rebuildInSeqOrder(
-  selfAddr: string,
-  defaultGame: GameSeed | undefined,
-  latePayload: unknown
-): void {
+function _rebuildInSeqOrder(selfAddr: string, latePayload: unknown): void {
   const prevPeers = _currentState && _currentState.peers;
-  let next = freshState(selfAddr, defaultGame);
+  let next = freshState(selfAddr);
   const replay = createSequencer(
     selfAddr,
     function (payload) {
