@@ -995,8 +995,42 @@ const typeSettings = (): Record<string, TypeSettingsEntry> => {
   return type_settings;
 };
 
-export function getTypeSettings(): Record<string, TypeSettingsEntry> {
-  return typeSettings();
+// The table is about 1000 lines of literals plus ~100 gettext calls, and
+// addType/addSubType ask for it a few hundred times per load.  Build it
+// once per locale (a locale change reloads the page, but key on it anyway
+// so a caller that switches locale never sees stale strings).
+let _cache: Record<string, TypeSettingsEntry> | null = null;
+let _cacheLocale: string | null = null;
+
+function cachedTypeSettings(): Record<string, TypeSettingsEntry> {
+  const locale = i18n.getLocale();
+  if (!_cache || _cacheLocale !== locale) {
+    _cache = typeSettings();
+    _cacheLocale = locale;
+  }
+  return _cache;
 }
 
-export default { getTypeSettings };
+// The table is plain JSON-shaped data (objects, arrays, strings, numbers,
+// booleans).  Callers merge it shallowly into instance data and the render
+// layer may mutate nested objects, so every caller gets its own copy, just
+// as it did when the whole table was rebuilt per call.
+function deepCopy<T>(v: T): T {
+  if (Array.isArray(v)) return v.map(deepCopy) as T;
+  if (v && typeof v === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, x] of Object.entries(v)) out[k] = deepCopy(x);
+    return out as T;
+  }
+  return v;
+}
+
+/** The fixture entry for one game type (a fresh copy), or undefined when
+ *  type_settings has no entry for it. */
+export function getTypeSettingsEntry(gameType: string): TypeSettingsEntry | undefined {
+  const ts = cachedTypeSettings();
+  if (!Object.prototype.hasOwnProperty.call(ts, gameType)) return undefined;
+  return deepCopy(ts[gameType]);
+}
+
+export default { getTypeSettingsEntry };

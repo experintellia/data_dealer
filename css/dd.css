@@ -8,8 +8,6 @@
  * below. */
 #dd-control {
   user-select: none;
-  -o-user-select: none;
-  -moz-user-select: none;
   /* biome-ignore lint/correctness/noUnknownProperty: legacy vendor prefix for KHTML/Konqueror */
   -khtml-user-select: none;
   -webkit-user-select: none;
@@ -25,8 +23,6 @@ input,
 textarea,
 .allowselect {
   user-select: text;
-  -o-user-select: text;
-  -moz-user-select: text;
   /* biome-ignore lint/correctness/noUnknownProperty: legacy vendor prefix for KHTML/Konqueror */
   -khtml-user-select: text;
   -webkit-user-select: text;
@@ -107,19 +103,10 @@ html {
   background: url(../img/largespinner.png) no-repeat center center;
   background-size: contain;
   animation: DDSpinnerRotate 1.2s linear infinite;
-  -webkit-animation: DDSpinnerRotate 1.2s linear infinite;
   margin-bottom: 28px;
   opacity: 0.85;
 }
 
-@-webkit-keyframes DDSpinnerRotate {
-  from {
-    -webkit-transform: rotate(0deg);
-  }
-  to {
-    -webkit-transform: rotate(360deg);
-  }
-}
 @keyframes DDSpinnerRotate {
   from {
     transform: rotate(0deg);
@@ -135,7 +122,6 @@ html {
   height: 6px;
   margin: 0;
   -webkit-appearance: none;
-  -moz-appearance: none;
   appearance: none;
   border: none;
   border-radius: 3px;

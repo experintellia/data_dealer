@@ -245,15 +245,9 @@ describe('applyDelta — importSave reducer', () => {
     expect(out.integrated_ids).toEqual({});
   });
 
-  it('does not let a stale imported last_seen_ts rewind the monotonic clock', () => {
-    // Local state is already at a far-future timestamp; importing a save whose
-    // last_seen_ts is in the past must not roll the clock backwards (the guard
-    // that protects progress from clock-skew).
-    const future = Date.now() + 1_000_000_000;
-    let s = freshState(ADDR);
-    s = { ...s, last_seen_ts: future };
-    const snapshot = { ...buildSaveState(progressedState()), last_seen_ts: 1 };
-    const out = applyDelta(s, importDelta(ADDR, snapshot));
-    expect(out.last_seen_ts).toBeGreaterThanOrEqual(future);
+  it('drops the retired last_seen_ts field from older saves', () => {
+    const snapshot = { ...buildSaveState(progressedState()), last_seen_ts: 123 };
+    const out = applyDelta(freshState(ADDR), importDelta(ADDR, snapshot));
+    expect(out).not.toHaveProperty('last_seen_ts');
   });
 });

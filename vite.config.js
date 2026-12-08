@@ -1,4 +1,4 @@
-import { cpSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildXDC } from '@webxdc/vite-plugins';
@@ -55,42 +55,18 @@ const isPages = process.env.BUILD_TARGET === 'pages';
 // dist/ that `pnpm build:all` (and tests/build/build.test.js) work against.
 const outDir = isPages ? 'dist-pages' : 'dist';
 
-// Plugin: for the casual variant, after vite-plugin-static-copy has run,
-// replace the canonical dist/img/ + dist/icon.png with the pre-quantized
-// counterparts (img-casual/, icon-casual.png).  This keeps the in-bundle
-// paths variant-independent (`img/sprite-XXX.png`, `icon.png`) so ruleset
-// frameSrc strings and manifest.toml's `icon = "icon.png"` work uniformly.
-//
-// Order in plugins[] matters: this must run AFTER viteStaticCopy (so
-// dist/img/ exists from the unconditional `{ src: 'img', dest: '' }`
-// target) and BEFORE buildXDC zips dist/.  Vite runs `closeBundle` hooks
-// in plugin-array declaration order.
-function swapInCasualAssets() {
-  return {
-    name: 'swap-in-casual-assets',
-    apply: 'build',
-    closeBundle() {
-      if (variant !== 'casual') return;
-      const root = fileURLToPath(new URL('.', import.meta.url));
-      const distImg = `${root}${outDir}/img`;
-      const distIcon = `${root}${outDir}/icon.png`;
-      const srcImg = `${root}img-casual`;
-      const srcIcon = `${root}icon-casual.png`;
-      if (!existsSync(srcImg) || !existsSync(srcIcon)) {
-        throw new Error(
-          `[swap-in-casual-assets] missing pre-quantized assets at ${srcImg} / ${srcIcon}. ` +
-            'Run `pnpm quantize-assets` to (re)generate them.'
-        );
-      }
-      rmSync(distImg, { recursive: true, force: true });
-      cpSync(srcImg, distImg, { recursive: true });
-      rmSync(distIcon, { force: true });
-      cpSync(srcIcon, distIcon);
-      console.log(
-        `[swap-in-casual-assets] ${outDir}/img/ and ${outDir}/icon.png replaced with casual variants`
-      );
-    },
-  };
+// The casual variant ships the pre-quantized img-casual/ and
+// icon-casual.png under the canonical names (img/, icon.png), so ruleset
+// frameSrc strings and manifest.toml's `icon = "icon.png"` work the same
+// in both variants.  vite-plugin-static-copy also serves its targets from
+// the dev server, so `BUILD_VARIANT=casual pnpm dev` shows the casual art.
+const imgDir = variant === 'casual' ? 'img-casual' : 'img';
+const iconFile = variant === 'casual' ? 'icon-casual.png' : 'icon.png';
+if (!existsSync(imgDir) || !existsSync(iconFile)) {
+  throw new Error(
+    `missing ${imgDir}/ or ${iconFile}` +
+      (variant === 'casual' ? '. Run `pnpm quantize-assets` to (re)generate them.' : '')
+  );
 }
 
 // vite-plugin-static-copy `transform` callback: minify CSS with esbuild
@@ -375,7 +351,7 @@ export default defineConfig({
       targets: [
         { src: 'index.html', dest: '' },
         { src: 'manifest.toml', dest: '' },
-        { src: 'icon.png', dest: '' },
+        { src: iconFile, dest: '', rename: 'icon.png' },
         { src: 'CREDITS.txt', dest: '' },
         { src: 'LICENSE.txt', dest: '' },
         { src: 'LICENSE-CODE.txt', dest: '' },
@@ -388,7 +364,7 @@ export default defineConfig({
         // path (css/foo.css) lands at dist/css/foo.css, exactly where
         // index.html's `./css/foo.css` references resolve.
         { src: 'css/*.css', dest: '', transform: minifyCssTransform },
-        { src: 'img', dest: '' },
+        { src: `${imgDir}/*`, dest: 'img', rename: { stripBase: true } },
         // Ship only the fonts referenced from CSS; BowlbyOne.ttf and
         // BowlbyOneSC.ttf are unused (the .woff is loaded instead).
         { src: 'font/BowlbyOneSC.woff', dest: '' },
@@ -401,7 +377,6 @@ export default defineConfig({
         // CC BY-SA notice ships as LICENSE-ASSETS.txt + CREDITS.txt above.
       ],
     }),
-    swapInCasualAssets(),
     isPages
       ? pagesWebxdc()
       : buildXDC({ inDir: 'dist', outDir: '.', outFileName: `data-dealer-${variant}.xdc` }),
