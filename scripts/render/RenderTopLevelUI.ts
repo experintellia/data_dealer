@@ -595,6 +595,11 @@ export class RenderMissionPerp extends RenderNode {
     this.draw();
   }
 
+  // Cards in a scrolling ViewTab: a swipe on a card scrolls the tab.
+  protected override allowsNativeTouchScroll(): boolean {
+    return true;
+  }
+
   override onAddInit(): void {
     if (this.clickable) {
       this.setClickable(true);
@@ -734,6 +739,11 @@ export class RenderTopscorePerp extends RenderNode {
     });
     this.frame = config.frame ?? 'normal';
     this.draw();
+  }
+
+  // Cards in a scrolling ViewTab: a swipe on a card scrolls the tab.
+  protected override allowsNativeTouchScroll(): boolean {
+    return true;
   }
 
   override onAddInit(): void {
