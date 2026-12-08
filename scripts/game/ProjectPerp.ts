@@ -18,7 +18,7 @@ import { toKSNum } from '../dd-helpers.js';
 import i18n from '../i18n.js';
 import { type GameNodeConfig } from './GameNode.js';
 import { GamePerp, type RenderNodeLike, type RenderPopupLike } from './GamePerp.js';
-import { ProfileSet } from './ProfileSet.js';
+import { ProfileSet, dropProfileSet } from './ProfileSet.js';
 import { mergeData } from './mergeData.js';
 import { convertPowerupType, getPowerupTypeFromGestalt } from './powerupTypes.js';
 import { buildProjectPopupVM } from './powerupView.js';
@@ -125,6 +125,7 @@ export class ProjectPerp extends GamePerp {
       ProfileSet?: unknown;
       tokens?: ConstructorParameters<typeof ProfileSet>[1];
     };
+    dropProfileSet(dataRec.ProfileSet);
     dataRec.ProfileSet = new ProfileSet(
       { markNew: true, lockAmountZero: true },
       dataRec.tokens ?? []
@@ -568,10 +569,8 @@ export class ProjectPerp extends GamePerp {
             data.result.missions
           );
           if (data.result.karma_incident) {
-            const newKarma = data.result.game_values?.karma_value ?? 0;
-            const karma_dec = newKarma - groot.karma_value;
             groot.makeNotifications({
-              karma: { gestalt: data.result.karma_incident, dec: karma_dec },
+              karma: { gestalt: data.result.karma_incident },
             });
           }
           deco.FXBling({ text: toKSNum(amount), extendClass: 'ProfileBling' });

@@ -1,4 +1,3 @@
-// @ts-nocheck — strict-TS quarantine; remove when this file is migrated to TS (issue #147)
 /**
  * Synchronous fake-webxdc harness for handler unit tests.
  *
@@ -28,10 +27,28 @@ const SELF_ADDR = 'test@local';
 let _savedWebxdc;
 let _captureCb = null;
 let _sent = []; // raw on-the-wire payloads, in send order
+let _inFlight = 0; // async-echo mode: deliveries scheduled but not yet made
+let _dropEchoes = false;
+let _generation = 0; // bumped on install/uninstall so late echoes are dropped
 
-function _makeFakeWebxdc() {
+function _makeFakeWebxdc(asyncEcho) {
   const updates = [];
   let listener = null;
+  const deliver = (entry) => {
+    if (_dropEchoes) return;
+    if (!asyncEcho) {
+      if (listener) listener(entry);
+      return;
+    }
+    // Like Delta Chat and the vite-plugins simulator: the echo of our own
+    // update arrives on a later task, never inside sendUpdate.
+    _inFlight++;
+    const gen = _generation;
+    setTimeout(() => {
+      _inFlight--;
+      if (gen === _generation && listener) listener(entry);
+    }, 0);
+  };
   return {
     selfAddr: SELF_ADDR,
     selfName: 'Test',
@@ -45,7 +62,7 @@ function _makeFakeWebxdc() {
         _captureCb(decoded);
       }
       // Canonical mutation site: deliver to the listener boot() registered.
-      if (listener) listener(entry);
+      deliver(entry);
     },
     setUpdateListener(cb, serial) {
       const after = typeof serial === 'number' ? serial : 0;
@@ -59,14 +76,21 @@ function _makeFakeWebxdc() {
 }
 
 /**
- * Install a fresh synchronous fake-webxdc on globalThis and re-run boot() so
- * the canonical listener is registered against it. Call in `beforeEach`.
+ * Install a fresh fake-webxdc on globalThis and re-run boot() so the canonical
+ * listener is registered against it. Call in `beforeEach`.
+ *
+ * `{ asyncEcho: true }` delivers every update to the listener on a later
+ * task (setTimeout 0), the way a real messenger does, instead of inside
+ * sendUpdate. Use it to test what happens between a send and its echo.
  */
-export async function installWebxdc() {
+export async function installWebxdc({ asyncEcho = false } = {}) {
   _savedWebxdc = globalThis.webxdc;
   _captureCb = null;
   _sent = [];
-  globalThis.webxdc = _makeFakeWebxdc();
+  _inFlight = 0;
+  _dropEchoes = false;
+  _generation++;
+  globalThis.webxdc = _makeFakeWebxdc(asyncEcho);
   __resetBootForTest();
   await boot({ selfAddr: SELF_ADDR });
 }
@@ -74,6 +98,8 @@ export async function installWebxdc() {
 /** Restore the previous global and clear boot/capture state. Call in `afterEach`. */
 export function uninstallWebxdc() {
   _captureCb = null;
+  _dropEchoes = false;
+  _generation++;
   _sent = [];
   __resetBootForTest();
   if (_savedWebxdc === undefined) {
@@ -100,4 +126,19 @@ export function sentDeltas() {
 /** Raw on-the-wire payloads sent so far (send order), including achievements. */
 export function sentPayloads() {
   return _sent.slice();
+}
+
+/** Async-echo mode: wait until every scheduled echo has been delivered. */
+export async function flushEchoes() {
+  for (let i = 0; i < 1000 && _inFlight > 0; i++) {
+    await new Promise((r) => setTimeout(r, 0));
+  }
+}
+
+/**
+ * Simulate a messenger that never echoes: updates are still recorded as sent
+ * but never reach the listener. `dropEchoes(false)` restores delivery.
+ */
+export function dropEchoes(on = true) {
+  _dropEchoes = !!on;
 }

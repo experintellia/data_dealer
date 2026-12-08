@@ -17,7 +17,7 @@ import {
   type RenderNodeLike,
   type RenderPopupLike,
 } from './GamePerp.js';
-import { ProfileSet } from './ProfileSet.js';
+import { ProfileSet, dropProfileSet } from './ProfileSet.js';
 import { buildClientPopupVM } from './clientView.js';
 
 interface DecoratorReadyLike {
@@ -138,6 +138,8 @@ export class ClientPerp extends GamePerp {
         income_nopenalty?: number;
         consumed_tokens?: ConstructorParameters<typeof ProfileSet>[1];
       };
+      dropProfileSet(dataRec.ProfileSet);
+      dropProfileSet(dataRec.ConsumedProfileSet);
       dataRec.ProfileSet = new ProfileSet(
         { DBAmounts: true, lockNotInDB: true, filter_is_query: 'blue', sortByGestalt: true },
         dataRec.consumed_tokens ?? []
@@ -195,10 +197,8 @@ export class ClientPerp extends GamePerp {
             wait: 600,
           });
           if (data.result.karma_incident) {
-            const newKarma = data.result.game_values?.karma_value ?? 0;
-            const karma_dec = newKarma - groot.karma_value;
             groot.makeNotifications({
-              karma: { gestalt: data.result.karma_incident, dec: karma_dec },
+              karma: { gestalt: data.result.karma_incident },
             });
           }
           deco.FXKatsching(function () {
@@ -208,7 +208,10 @@ export class ClientPerp extends GamePerp {
           gperp.setState('idle', true);
         } else if (data.result?.error) {
           groot.reconcileAP(data.result);
-          if (popup) popup.trigger('error');
+          // Engine error 4 is "no AP": same cue as the other perps.
+          const noAP = data.result.error === 4;
+          if (popup) popup.trigger(noAP ? 'no_AP' : 'error');
+          else if (noAP) deco.FXNoAP();
           else deco.FXError();
           deco.FXStop();
           deco.setClickable(true);
