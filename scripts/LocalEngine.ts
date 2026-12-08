@@ -15,7 +15,7 @@ import i18nDe from '../i18n/de_AT.json' with { type: 'json' };
 import i18nEn from '../i18n/en_US.json' with { type: 'json' };
 import rulesetStringsDe from '../i18n/ruleset.de.json' with { type: 'json' };
 import rulesetStringsEn from '../i18n/ruleset.en.json' with { type: 'json' };
-import { expectEcho, getState, setState } from './boot.js';
+import { expectEcho, getBootGeneration, getOwnSeqHigh, getState, setState } from './boot.js';
 import { now as clockNow } from './clock.js';
 import type { UpgradeValuesShape } from './game/ProfileSet.js';
 import { injectTranslations } from './inject-translations.js';
@@ -384,32 +384,38 @@ function triggerAchievement(
 // Each delta gets a random id, and the echo waiter is registered before the
 // send, so the _serialized wrapper below can hold the handler's promise (and
 // the next state-changing handler) until the listener has applied it.
-// Update counters sent but not yet echoed.  state.last_seq only moves on the
-// echo, so a handler that sends two updates before its echoes would
-// otherwise number both the same.
+// Update counters sent but not yet seen coming back.  state.last_seq only
+// moves when the listener applies an own update, so a handler that sends two
+// updates before their echoes would otherwise number both the same.  A
+// number stays here until the sequencer has seen it (getOwnSeqHigh), NOT
+// just until the echo wait gives up: an echo later than ECHO_TIMEOUT_MS
+// would otherwise let the next action reuse its seq, which the sequencer
+// reports as a fork ("played on two devices") on a single device.  The
+// sequencer's high also covers an own update applyDelta could not apply,
+// which never raised state.last_seq.
 var _seqsInFlight = new Set<number>();
+var _seqsInFlightBoot = -1;
 
 function _nextSeq(): number {
-  return Math.max(getState()?.last_seq || 0, ..._seqsInFlight) + 1;
+  if (_seqsInFlightBoot !== getBootGeneration()) {
+    _seqsInFlight.clear();
+    _seqsInFlightBoot = getBootGeneration();
+  }
+  var base = Math.max(getState()?.last_seq || 0, getOwnSeqHigh());
+  _seqsInFlight.forEach(function (n) {
+    if (n <= base) _seqsInFlight.delete(n);
+  });
+  return Math.max(base, ..._seqsInFlight) + 1;
 }
 
 function _persistDelta(delta: Delta): void {
   if (typeof webxdc !== 'undefined' && webxdc) {
     if (!delta.id) delta.id = _newDeltaId();
-    var seq: number | undefined;
     if (delta.seq === undefined) {
-      seq = _nextSeq();
-      delta.seq = seq;
-      _seqsInFlight.add(seq);
+      delta.seq = _nextSeq();
+      _seqsInFlight.add(delta.seq);
     }
     var echoed = expectEcho(delta.id);
-    if (seq !== undefined) {
-      var sent = seq;
-      var settle = function (): void {
-        _seqsInFlight.delete(sent);
-      };
-      echoed.then(settle, settle);
-    }
     if (_echoesOfCurrentCall) _echoesOfCurrentCall.push(echoed);
     webxdc.sendUpdate({ payload: delta }, '');
   }

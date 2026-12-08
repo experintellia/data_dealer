@@ -55,6 +55,8 @@ export interface Sequencer {
   /** Release every held update now, in seq order. */
   flush(): void;
   report(): SyncReport;
+  /** Highest own seq received (applied, or given up on). */
+  high(): number;
   /** Cancel the pending release timer (teardown). */
   dispose(): void;
 }
@@ -197,6 +199,9 @@ export function createSequencer(
         n += list.length;
       });
       return { gaps: counts.gaps, late: counts.late, forks: counts.forks, held: n };
+    },
+    high: function (): number {
+      return high;
     },
     dispose: stopTimer,
   };

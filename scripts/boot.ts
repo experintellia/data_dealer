@@ -73,6 +73,7 @@ const _peersChangedSubs: PeersChangedSubscriber[] = [];
 
 // Orders this player's own updates by seq on receive (scripts/sequencer.ts).
 let _sequencer: Sequencer | null = null;
+let _bootGeneration = 0;
 const _syncIssueSubs: Array<(kind: SyncIssue, seq: number) => void> = [];
 
 // Replay progress is updated on every listener callback during initial replay.
@@ -90,6 +91,7 @@ const _replayProgress: ReplayProgress = { serial: 0, max_serial: 0, done: false 
  */
 export function boot(options?: BootOptions): Promise<LocalState> {
   if (_bootPromise) return _bootPromise;
+  _bootGeneration++;
   const opts: BootOptions = options || {};
 
   const selfAddr =
@@ -185,6 +187,17 @@ function _notifySyncIssue(kind: SyncIssue, seq: number): void {
  */
 export function getSyncReport(): SyncReport {
   return _sequencer ? _sequencer.report() : { gaps: 0, late: 0, forks: 0, held: 0 };
+}
+
+/** Highest own update counter the listener has received, applied or not
+ *  (state.last_seq only moves when applyDelta succeeds). 0 before boot. */
+export function getOwnSeqHigh(): number {
+  return _sequencer ? _sequencer.high() : 0;
+}
+
+/** Bumped by every boot(); lets LocalEngine drop per-boot bookkeeping. */
+export function getBootGeneration(): number {
+  return _bootGeneration;
 }
 
 /** Registers fn(kind, seq) for each detected sync issue; returns unsubscribe. */
