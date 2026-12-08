@@ -73,6 +73,8 @@ const _peersChangedSubs: PeersChangedSubscriber[] = [];
 
 // Orders this player's own updates by seq on receive (scripts/sequencer.ts).
 let _sequencer: Sequencer | null = null;
+// Every update payload received since boot, in arrival order (for rebuilds).
+const _received: unknown[] = [];
 let _bootGeneration = 0;
 const _syncIssueSubs: Array<(kind: SyncIssue, seq: number) => void> = [];
 
@@ -112,6 +114,9 @@ export function boot(options?: BootOptions): Promise<LocalState> {
     _listening = true;
     _sequencer = createSequencer(selfAddr, _applyIncoming, {
       onIssue: _notifySyncIssue,
+      onLate: function (payload) {
+        _rebuildInSeqOrder(selfAddr, opts.defaultGame, payload);
+      },
       lastSeq: function () {
         return (_currentState && _currentState.last_seq) || 0;
       },
@@ -121,6 +126,7 @@ export function boot(options?: BootOptions): Promise<LocalState> {
       // The player's own updates go through the sequencer, which may hold
       // one back until an earlier one arrives (another device of the same
       // player can receive them out of order); everything else applies now.
+      _received.push(update.payload);
       seqr.receive(update.payload);
       const s = typeof update.serial === 'number' ? update.serial : 0;
       const m = typeof update.max_serial === 'number' ? update.max_serial : s;
@@ -151,6 +157,46 @@ export function boot(options?: BootOptions): Promise<LocalState> {
     return state;
   });
   return _bootPromise;
+}
+
+/**
+ * Rebuild the state from every update received so far, with the player's own
+ * updates in seq order.  Runs when one of them arrives after the sequencer
+ * gave up waiting for it (another device's update, delayed more than
+ * GAP_TIMEOUT_MS): applied on top, its older game_values snapshot would
+ * overwrite newer ones, and a collect could land after a later charge.  The
+ * result is what the next cold start computes anyway, since the update is in
+ * the history by then.  Rare, and linear in the history length.
+ */
+function _rebuildInSeqOrder(
+  selfAddr: string,
+  defaultGame: GameSeed | undefined,
+  latePayload: unknown
+): void {
+  const prevPeers = _currentState && _currentState.peers;
+  let next = freshState(selfAddr, defaultGame);
+  const replay = createSequencer(
+    selfAddr,
+    function (payload) {
+      try {
+        next = applyDelta(next, payload);
+      } catch (err) {
+        console.error('boot.ts: skipping update in rebuild', err);
+      }
+    },
+    {
+      noTimer: true,
+      lastSeq: function () {
+        return next.last_seq || 0;
+      },
+    }
+  );
+  for (const p of _received) replay.receive(p);
+  replay.flush();
+  replay.dispose();
+  _currentState = next;
+  _settleEcho(latePayload);
+  if (_currentState.peers !== prevPeers) _notifyPeersChanged();
 }
 
 // Applies one incoming update: the single setState site in production.
@@ -307,6 +353,7 @@ export function __resetBootForTest(): void {
   _peersChangedSubs.length = 0;
   if (_sequencer) _sequencer.dispose();
   _sequencer = null;
+  _received.length = 0;
   _syncIssueSubs.length = 0;
 }
 
