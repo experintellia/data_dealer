@@ -15,7 +15,7 @@ import i18nDe from '../i18n/de_AT.json' with { type: 'json' };
 import i18nEn from '../i18n/en_US.json' with { type: 'json' };
 import rulesetStringsDe from '../i18n/ruleset.de.json' with { type: 'json' };
 import rulesetStringsEn from '../i18n/ruleset.en.json' with { type: 'json' };
-import { getState, setState } from './boot.js';
+import { expectEcho, getState, setState } from './boot.js';
 import { now as clockNow } from './clock.js';
 import type { UpgradeValuesShape } from './game/ProfileSet.js';
 import { injectTranslations } from './inject-translations.js';
@@ -380,10 +380,74 @@ function triggerAchievement(
 // update back — including our own. Nothing here mutates state or reads it back;
 // the real Delta Chat messenger delivers asynchronously, so any synchronous
 // post-send read would observe stale state.
+//
+// Each delta gets a random id, and the echo waiter is registered before the
+// send, so the _serialized wrapper below can hold the handler's promise (and
+// the next state-changing handler) until the listener has applied it.
 function _persistDelta(delta: Delta): void {
   if (typeof webxdc !== 'undefined' && webxdc) {
+    if (!delta.id) delta.id = _newDeltaId();
+    var echoed = expectEcho(delta.id);
+    if (_echoesOfCurrentCall) _echoesOfCurrentCall.push(echoed);
     webxdc.sendUpdate({ payload: delta }, '');
   }
+}
+
+// 8 random base-36 chars (~41 bits): unique enough among one player's
+// in-flight updates, and short on the wire.
+function _newDeltaId(): string {
+  var buf = crypto.getRandomValues(new Uint32Array(2));
+  return (
+    ((buf[0] as number) % 2176782336).toString(36).padStart(6, '0') +
+    ((buf[1] as number) % 1296).toString(36).padStart(2, '0')
+  );
+}
+
+// ---------------------------------------------------------------------------
+// One state-changing action at a time (the stale-state race)
+//
+// Handlers read getState(), which only changes when the echo of an own update
+// arrives. If a second action started before the first echo, it read stale
+// state and its snapshot game_values overwrote the first action's cost or
+// reward. So every state-changing handler is wrapped: it resolves only after
+// the echoes of the deltas it sent have been applied, and the next wrapped
+// handler starts only after that. When nothing is in flight the handler runs
+// synchronously, as before. Read-only handlers are not wrapped and never wait.
+// ---------------------------------------------------------------------------
+var _echoesOfCurrentCall: Promise<void>[] | null = null;
+var _actionsInFlight = 0;
+var _actionTail: Promise<unknown> = Promise.resolve();
+
+function _serialized<A extends unknown[], R>(
+  handler: (...args: A) => Promise<R>
+): (...args: A) => Promise<R> {
+  return function (...args: A): Promise<R> {
+    var run = function (): Promise<R> {
+      var echoes: Promise<void>[] = [];
+      var outer = _echoesOfCurrentCall;
+      _echoesOfCurrentCall = echoes;
+      var out: Promise<R>;
+      try {
+        out = handler(...args);
+      } catch (err) {
+        out = Promise.reject(err);
+      } finally {
+        _echoesOfCurrentCall = outer;
+      }
+      return Promise.resolve(out).then(function (res) {
+        return Promise.all(echoes).then(function () {
+          return res;
+        });
+      });
+    };
+    _actionsInFlight++;
+    var result = _actionsInFlight === 1 ? run() : _actionTail.then(run);
+    var done = function (): void {
+      _actionsInFlight--;
+    };
+    _actionTail = result.then(done, done);
+    return result;
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -452,7 +516,7 @@ export function getSessionLocale(): Promise<{ result: Locale }> {
  * calling location.reload() after this resolves.
  * Invalid locale codes are silently ignored (result still echoes the code).
  */
-export function setLocale(localeCode: string): Promise<{ result: string }> {
+function _setLocale(localeCode: string): Promise<{ result: string }> {
   if (localeCode !== 'de' && localeCode !== 'en') {
     return Promise.resolve({ result: localeCode });
   }
@@ -593,7 +657,7 @@ export function importSave(): Promise<{ result: ImportSaveResult }> {
  * (Game.js:1876), and schedules event emission for any charges that
  * completed during the away window.
  */
-export function loadGame(): Promise<{ result: ReturnType<typeof _buildLoadGameResponse> }> {
+function _loadGame(): Promise<{ result: ReturnType<typeof _buildLoadGameResponse> }> {
   var state = getState();
   var now = clockNow();
 
@@ -931,7 +995,7 @@ function validateDisplayName(name: unknown): name is string {
  * emits a delta so the change survives a reload.
  * Returns {} on success or {error: 0} on bad input / {error: 1} on internal fault.
  */
-export function setDisplayName(
+function _setDisplayName(
   dname: unknown
 ): Promise<{ result: Record<string, never> | { error: 0 | 1 } }> {
   if (!validateDisplayName(dname)) {
@@ -956,7 +1020,7 @@ export function setDisplayName(
  * Emits one delta covering all entries.  Always returns {result: 1} even when
  * some paths are not found (matches original server behaviour: Game.js:981).
  */
-export function setPerpCoordinates(updates: unknown): Promise<{ result: 1 }> {
+function _setPerpCoordinates(updates: unknown): Promise<{ result: 1 }> {
   if (!Array.isArray(updates) || updates.length === 0) {
     return Promise.resolve({ result: 1 });
   }
@@ -981,7 +1045,7 @@ export function setPerpCoordinates(updates: unknown): Promise<{ result: 1 }> {
  * Looks up the karmalauter in the ruleset, validates cash, applies increments,
  * and returns {game_values, [levelup]}.  No missions payload (handler-map.md).
  */
-export function buyKarma(
+function _buyKarma(
   karmalauterGestalt: string
 ): Promise<{ result: { error: number } | { game_values: GameValues; levelup?: boolean } }> {
   var state = getState();
@@ -1280,7 +1344,7 @@ function _applyLevelUp(gv: GameValues, newLevelNum: number): GameValues {
  * Errors: 0 = node/type not found, 1 = slot occupied, 3 = insufficient cash.
  * Returns: { node, game_values, levelup }
  */
-export function buyPowerup(
+function _buyPowerup(
   perpPath: string,
   slot: number,
   gestalt: string
@@ -1401,7 +1465,7 @@ export function buyPowerup(
  * Errors: 0 = node/type not found, 1 = slot not occupied.
  * Returns: { node, game_values, levelup }
  */
-export function sellPowerup(
+function _sellPowerup(
   perpPath: string,
   slot: number,
   gestalt: string
@@ -1500,7 +1564,7 @@ export function sellPowerup(
  * Errors: 0 = node/type not found, 2 = would exceed max slots, 3 = no cash.
  * Returns: { node, game_values, levelup }
  */
-export function buySlots(
+function _buySlots(
   perpPath: string,
   slotType: string,
   num: number | string
@@ -1603,7 +1667,7 @@ interface BuyPerpPayload {
   profile_set?: BuyPerpProfileSetPayload;
 }
 
-export function buyPerp(
+function _buyPerp(
   parentPath: string,
   gestalt: string
 ): Promise<{ result: { error: number } | BuyPerpPayload }> {
@@ -2318,7 +2382,7 @@ function _advanceCollectCashMissions(
 // chargePerp — Phase 3 (#16)
 // ---------------------------------------------------------------------------
 
-export function chargePerp(
+function _chargePerp(
   path: string
 ): Promise<{ result: { error: number } | Record<string, unknown> }> {
   var rawState = getState();
@@ -2648,7 +2712,7 @@ interface TokenUpdate {
   amount: number;
 }
 
-export function collectPerp(
+function _collectPerp(
   gperpPath: string
 ): Promise<{ result: { error: number } | Record<string, unknown> }> {
   var state = getState();
@@ -2924,7 +2988,7 @@ interface ProfileSetView {
   karma_gain?: number;
 }
 
-export function integrateCollected(
+function _integrateCollected(
   collectId: string
 ): Promise<{ result: { error: number } | Record<string, unknown> }> {
   var rawState = getState();
@@ -3134,7 +3198,7 @@ export function integrateCollected(
 // the briefing popup for a given mission so we don't re-open it on reload.
 // ---------------------------------------------------------------------------
 
-export function markTokenSeen(gestalt: unknown): Promise<{ result: { error: 0 } | { ok: true } }> {
+function _markTokenSeen(gestalt: unknown): Promise<{ result: { error: 0 } | { ok: true } }> {
   if (typeof gestalt !== 'string' || !gestalt) {
     return Promise.resolve({ result: { error: 0 } });
   }
@@ -3147,7 +3211,7 @@ export function markTokenSeen(gestalt: unknown): Promise<{ result: { error: 0 } 
   return Promise.resolve({ result: { ok: true } });
 }
 
-export function dismissMissionBriefing(
+function _dismissMissionBriefing(
   gestalt: unknown
 ): Promise<{ result: { error: 0 } | { ok: true } }> {
   if (typeof gestalt !== 'string' || !gestalt) {
@@ -3165,7 +3229,7 @@ export function dismissMissionBriefing(
 // On-demand counterpart of the loadGame repair. Called when the player
 // opens the Missions tab. Returns { repaired: false } when nothing was
 // stuck so the caller can skip rerendering.
-export function recheckMissions(): Promise<{
+function _recheckMissions(): Promise<{
   result:
     | { repaired: false }
     | { repaired: true; missions: MissionUpdate; game_values: GameValues; levelup: boolean };
@@ -3199,6 +3263,23 @@ export function recheckMissions(): Promise<{
     },
   });
 }
+
+// State-changing handlers, serialized (see _serialized above).
+export var setLocale = _serialized(_setLocale);
+export var loadGame = _serialized(_loadGame);
+export var setDisplayName = _serialized(_setDisplayName);
+export var setPerpCoordinates = _serialized(_setPerpCoordinates);
+export var buyKarma = _serialized(_buyKarma);
+export var buyPowerup = _serialized(_buyPowerup);
+export var sellPowerup = _serialized(_sellPowerup);
+export var buySlots = _serialized(_buySlots);
+export var buyPerp = _serialized(_buyPerp);
+export var chargePerp = _serialized(_chargePerp);
+export var collectPerp = _serialized(_collectPerp);
+export var integrateCollected = _serialized(_integrateCollected);
+export var markTokenSeen = _serialized(_markTokenSeen);
+export var dismissMissionBriefing = _serialized(_dismissMissionBriefing);
+export var recheckMissions = _serialized(_recheckMissions);
 
 // ---------------------------------------------------------------------------
 // Default export — object consumed by app.js via require('LocalEngine').
