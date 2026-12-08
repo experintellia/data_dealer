@@ -1,8 +1,7 @@
 // GameNode base class + instance registry, extracted from scripts/Game.js's
 // IIFE in the issue #147 / Phase 7 migration.  Foundation for the
-// per-subclass extractions to come (Topscores, Missions, Imperium, …) —
-// each subclass extends GameNode via the legacy `extend(SubClass, GameNode)`
-// helper from ./util.js.
+// subclasses (Topscores, Missions, Imperium, …), each a plain
+// `class … extends GameNode`.
 //
 // What's here:
 //   - The instance registry (`_instances`, `_ids`) + add/get/remove/clear
@@ -233,7 +232,6 @@ interface RenderNodeLike {
   hidden?: boolean;
   jdomelem?: unknown;
   gameNode?: GameNode;
-  addPopup?(popup: unknown): void;
   FXError?(): void;
   FXNoCash?(): void;
   FXNoAP?(): void;
@@ -260,7 +258,6 @@ type RenderPopupLike = RenderPopupBase & RenderPopupGameNodeExtras;
 interface GameRootForGameNode {
   data: { status_icons?: unknown; [key: string]: unknown };
   renderNode?: RenderNodeLike;
-  refresh(): void;
   getTypeFromGestalt(gestalt: string): string | undefined;
 }
 
@@ -356,6 +353,9 @@ export class GameNode {
     this.setAttrs(cfg);
     this.makeRenderConfig();
     this.jq = _$()(this);
+    // GameRoot.loadGame() re-runs init(); $(this) shares the first wrapper's
+    // handler store, so unbind before re-binding or every handler fires twice.
+    this.off();
     this.initEventHandlers();
   }
 
@@ -483,14 +483,6 @@ export class GameNode {
     }
   }
 
-  load(): void {
-    // FIXME: Do we need this?
-  }
-
-  save(): void {
-    // FIXME: Do we need this?
-  }
-
   addChild(child: GameNode): GameNode | false {
     // The GameNode Tree: Append a child to the GameNode.
     if (!child) {
@@ -522,11 +514,6 @@ export class GameNode {
     if (this.extendEventHandlers) {
       this.extendEventHandlers();
     }
-  }
-
-  removeEventHandlers(): void {
-    // Stupidly removes all event handlers.
-    this.off();
   }
 
   makeRenderConfig(): RenderConfig {
@@ -588,22 +575,6 @@ export class GameNode {
     this.renderData.parentNode = this.renderNodeParent;
     this.renderData.config = cfg as RenderConfig;
     return cfg as RenderConfig;
-  }
-
-  updateRenderNode(render?: RenderData): void {
-    // Test method: updates the rendered GameNode to the stored config.
-    // FIXME: this probably is pointless, better to reinit a specific node?
-    if (!this.renderData && !render) {
-      return;
-    }
-    if (render) {
-      this.renderData = render;
-    }
-    const rd = this.renderData;
-    if (rd && Object.prototype.hasOwnProperty.call(rd, 'config') && this.renderNode) {
-      this.renderNode.setAttrs?.(rd.config as RenderConfig);
-    }
-    this.renderNode?.draw?.();
   }
 
   render(): void {
@@ -697,10 +668,6 @@ export class GameNode {
         };
         remote.dismissMissionBriefing?.(gestalt);
       }
-      const subclass = this as GameNode & {
-        highlightTabs?: string[];
-      };
-      if (subclass.highlightTabs) subclass.highlightTabs = [];
       const rn = this.renderNode as RenderNodeLike | undefined;
       if (rn?.DecoratorNew && this.gestalt) {
         getAllByGestalt(this.gestalt).forEach((gn) => {
@@ -754,18 +721,13 @@ export class GameNode {
       const gtype = groot.getTypeFromGestalt(bgestalt);
       if (gtype === 'CityPerp') {
         const dbPerps = getByType('DatabasePerp') as Array<
-          GameNode & { BuyCity?(g: string): void }
+          GameNode & { BuyCity?(g: string, pos?: undefined, from?: RenderPopupLike): void }
         >;
         if (!dbPerps.length) return;
-        dbPerps[0]?.BuyCity?.(bgestalt);
+        dbPerps[0]?.BuyCity?.(bgestalt, undefined, p);
       } else {
         (this as GameNode & { BuyPerp?(g: string): void }).BuyPerp?.(bgestalt);
       }
-    });
-
-    p.on('button_click.UpgradeButton', (e: unknown) => {
-      GameNode._stopProp(e);
-      (this as GameNode & { Charge?(): void }).Charge?.();
     });
 
     const $ = globalThis.$ as JQueryStatic | undefined;
@@ -781,11 +743,6 @@ export class GameNode {
       GameNode._preventDefault(e);
       const link = $?.(this as object).attr?.('href');
       if (typeof link === 'string') window.open(link);
-    });
-
-    p.on('button_click.RefreshButton', (e: unknown) => {
-      GameNode._stopProp(e);
-      groot.refresh();
     });
   }
 
