@@ -28,7 +28,7 @@
 import { createSequencer } from './sequencer.js';
 import type { Sequencer, SyncIssue, SyncReport } from './sequencer.js';
 import { applyDelta, freshState } from './state.js';
-import type { GameSeed, LocalState } from './state.js';
+import type { LocalState } from './state.js';
 
 export interface BootOptions {
   /** Override webxdc.selfAddr (useful for simulator / tests). */
@@ -107,7 +107,7 @@ export function boot(options?: BootOptions): Promise<LocalState> {
     _sequencer = createSequencer(selfAddr, _applyIncoming, {
       onIssue: _notifySyncIssue,
       onLate: function (payload) {
-        _rebuildInSeqOrder(selfAddr, opts.defaultGame, payload);
+        _rebuildInSeqOrder(selfAddr, payload);
       },
       lastSeq: function () {
         return (_currentState && _currentState.last_seq) || 0;
@@ -150,13 +150,9 @@ export function boot(options?: BootOptions): Promise<LocalState> {
  * result is what the next cold start computes anyway, since the update is in
  * the history by then.  Rare, and linear in the history length.
  */
-function _rebuildInSeqOrder(
-  selfAddr: string,
-  defaultGame: GameSeed | undefined,
-  latePayload: unknown
-): void {
+function _rebuildInSeqOrder(selfAddr: string, latePayload: unknown): void {
   const prevPeers = _currentState && _currentState.peers;
-  let next = freshState(selfAddr, defaultGame);
+  let next = freshState(selfAddr);
   const replay = createSequencer(
     selfAddr,
     function (payload) {
