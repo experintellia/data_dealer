@@ -1,8 +1,9 @@
-import { cpSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildXDC } from '@webxdc/vite-plugins';
-import { build, defineConfig, transformWithEsbuild } from 'vite';
+import { transform as esbuildTransform } from 'esbuild';
+import { build, defineConfig } from 'vite';
 import { viteStaticCopy } from 'vite-plugin-static-copy';
 
 // Vendor libs are bundled into esm-bundle.js via Rollup's `output.banner`,
@@ -54,46 +55,22 @@ const isPages = process.env.BUILD_TARGET === 'pages';
 // dist/ that `pnpm build:all` (and tests/build/build.test.js) work against.
 const outDir = isPages ? 'dist-pages' : 'dist';
 
-// Plugin: for the casual variant, after vite-plugin-static-copy has run,
-// replace the canonical dist/img/ + dist/icon.png with the pre-quantized
-// counterparts (img-casual/, icon-casual.png).  This keeps the in-bundle
-// paths variant-independent (`img/sprite-XXX.png`, `icon.png`) so ruleset
-// frameSrc strings and manifest.toml's `icon = "icon.png"` work uniformly.
-//
-// Order in plugins[] matters: this must run AFTER viteStaticCopy (so
-// dist/img/ exists from the unconditional `{ src: 'img', dest: '' }`
-// target) and BEFORE buildXDC zips dist/.  Vite runs `closeBundle` hooks
-// in plugin-array declaration order.
-function swapInCasualAssets() {
-  return {
-    name: 'swap-in-casual-assets',
-    apply: 'build',
-    closeBundle() {
-      if (variant !== 'casual') return;
-      const root = fileURLToPath(new URL('.', import.meta.url));
-      const distImg = `${root}${outDir}/img`;
-      const distIcon = `${root}${outDir}/icon.png`;
-      const srcImg = `${root}img-casual`;
-      const srcIcon = `${root}icon-casual.png`;
-      if (!existsSync(srcImg) || !existsSync(srcIcon)) {
-        throw new Error(
-          `[swap-in-casual-assets] missing pre-quantized assets at ${srcImg} / ${srcIcon}. ` +
-            'Run `pnpm quantize-assets` to (re)generate them.'
-        );
-      }
-      rmSync(distImg, { recursive: true, force: true });
-      cpSync(srcImg, distImg, { recursive: true });
-      rmSync(distIcon, { force: true });
-      cpSync(srcIcon, distIcon);
-      console.log(
-        `[swap-in-casual-assets] ${outDir}/img/ and ${outDir}/icon.png replaced with casual variants`
-      );
-    },
-  };
+// The casual variant ships the pre-quantized img-casual/ and
+// icon-casual.png under the canonical names (img/, icon.png), so ruleset
+// frameSrc strings and manifest.toml's `icon = "icon.png"` work the same
+// in both variants.  vite-plugin-static-copy also serves its targets from
+// the dev server, so `BUILD_VARIANT=casual pnpm dev` shows the casual art.
+const imgDir = variant === 'casual' ? 'img-casual' : 'img';
+const iconFile = variant === 'casual' ? 'icon-casual.png' : 'icon.png';
+if (!existsSync(imgDir) || !existsSync(iconFile)) {
+  throw new Error(
+    `missing ${imgDir}/ or ${iconFile}` +
+      (variant === 'casual' ? '. Run `pnpm quantize-assets` to (re)generate them.' : '')
+  );
 }
 
-// vite-plugin-static-copy `transform` callback: minify CSS via Vite's
-// re-exported esbuild.  Each of dd.css / Render.css / Statusbar.css /
+// vite-plugin-static-copy `transform` callback: minify CSS with esbuild
+// (a direct devDependency, also used by `build.minify` below).  Each of dd.css / Render.css / Statusbar.css /
 // MainMenu.css is rewritten in place; the four files stay separate so
 // the existing `<link>` cascade order in index.html keeps working
 // without index.html or scripts/esm-entry.ts changes.  Bundling the
@@ -101,10 +78,7 @@ function swapInCasualAssets() {
 // per-file overhead but force an index.html rewrite — out of scope.
 async function minifyCssTransform(src) {
   const text = typeof src === 'string' ? src : src.toString('utf-8');
-  const result = await transformWithEsbuild(text, 'inline.css', {
-    loader: 'css',
-    minify: true,
-  });
+  const result = await esbuildTransform(text, { loader: 'css', minify: true });
   return result.code;
 }
 
@@ -117,20 +91,25 @@ function readWebxdcStub() {
 
 // Serve the @webxdc/vite-plugins simulator with an explicit Content-Type so
 // strict-MIME environments (GitHub Codespaces reverse proxy) don't block it.
+// Also under `vite preview`, which tools/serve-xdc.mjs uses to serve an
+// unpacked .xdc for the e2e suite.
 function mockWebxdc() {
   const src = readWebxdcStub();
+  /** @param {import('vite').ViteDevServer | import('vite').PreviewServer} server */
+  const serveStub = (server) => {
+    server.middlewares.use((req, res, next) => {
+      if (req.url === '/webxdc.js') {
+        res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8' });
+        res.end(src);
+      } else {
+        next();
+      }
+    });
+  };
   return {
     name: 'webxdc-mock',
-    configureServer(server) {
-      server.middlewares.use((req, res, next) => {
-        if (req.url === '/webxdc.js') {
-          res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8' });
-          res.end(src);
-        } else {
-          next();
-        }
-      });
-    },
+    configureServer: serveStub,
+    configurePreviewServer: serveStub,
   };
 }
 
@@ -183,6 +162,16 @@ function pagesWebxdc() {
   };
 }
 
+// Everything esm-bundle.js is built from: the sources in scripts/ plus the
+// views/*.html, i18n/*.json and data/*.json it imports.  `.tsx` does not
+// end with `.ts`, so match the full set of JS/TS extensions.  Matched on the
+// path relative to the project root, so a checkout under some other
+// `scripts/` or `data/` directory does not match everything.
+const BUNDLE_SOURCE = /^(?:scripts\/.+\.[jt]sx?|(?:views|i18n|data)\/[^/]+\.(?:html|json))$/;
+function isBundleSource(root, file) {
+  return BUNDLE_SOURCE.test(relative(root, file).split(sep).join('/'));
+}
+
 // In dev (`vite`), `scripts/esm-bundle.js` doesn't exist as a source
 // file — it is only produced by `vite build`.  Index.html references
 // it as a `<script>` tag, so this plugin runs the same Rollup pipeline
@@ -199,14 +188,24 @@ function bundleEsmDev() {
   const entry = preactDebug ? 'scripts/esm-entry-debug.js' : 'scripts/esm-entry.js';
   let bundleSrc = null;
   let buildPromise = null;
+  // The project root and logger as Vite resolved them (set in configResolved).
+  let root = process.cwd();
+  /** @type {import('vite').Logger | undefined} */
+  let logger;
+  // A source changed while a build was running: that build may have read the
+  // old file, so build once more when it settles.
+  let staleWhileBuilding = false;
 
   function rebuild() {
-    if (buildPromise) return buildPromise;
+    if (buildPromise) {
+      staleWhileBuilding = true;
+      return buildPromise;
+    }
     buildPromise = (async () => {
       try {
         const result = await build({
           configFile: false,
-          root: process.cwd(),
+          root,
           logLevel: 'error',
           build: {
             write: false,
@@ -234,6 +233,12 @@ function bundleEsmDev() {
         bundleSrc = out ? out.code : null;
       } finally {
         buildPromise = null;
+        if (staleWhileBuilding) {
+          staleWhileBuilding = false;
+          rebuild().catch((err) =>
+            logger?.error(`[esm-bundle-dev] rebuild failed: ${err.message}`)
+          );
+        }
       }
     })();
     return buildPromise;
@@ -242,6 +247,10 @@ function bundleEsmDev() {
   return {
     name: 'esm-bundle-dev',
     apply: 'serve',
+    configResolved(config) {
+      root = config.root;
+      logger = config.logger;
+    },
     async configureServer(server) {
       // Kick off the initial build but don't block listen() on it —
       // the middleware below returns 503 until bundleSrc is set, and
@@ -249,16 +258,15 @@ function bundleEsmDev() {
       rebuild().catch((err) => {
         server.config.logger.error('[esm-bundle-dev] initial build failed: ' + err.message);
       });
-      server.watcher.on('change', (file) => {
-        // `.tsx` does not end with `.ts`, so a bare `.endsWith('.ts')`
-        // silently skips every Preact component — match the full set of
-        // JS/TS source extensions esbuild compiles into the bundle.
-        if (file.includes('/scripts/') && /\.[jt]sx?$/.test(file)) {
+      // `add`/`unlink` too: app.ts picks up views/*.html with import.meta.glob.
+      const onSourceEvent = (file) => {
+        if (isBundleSource(root, file)) {
           rebuild().catch((err) => {
             server.config.logger.error('[esm-bundle-dev] rebuild failed: ' + err.message);
           });
         }
-      });
+      };
+      for (const event of ['change', 'add', 'unlink']) server.watcher.on(event, onSourceEvent);
       server.middlewares.use(async (req, res, next) => {
         if (req.url === '/scripts/esm-bundle.js' || req.url === '/scripts/esm-bundle.js?') {
           // First request after server start may race with the initial
@@ -346,7 +354,7 @@ export default defineConfig({
       targets: [
         { src: 'index.html', dest: '' },
         { src: 'manifest.toml', dest: '' },
-        { src: 'icon.png', dest: '' },
+        { src: iconFile, dest: '', rename: 'icon.png' },
         { src: 'CREDITS.txt', dest: '' },
         { src: 'LICENSE.txt', dest: '' },
         { src: 'LICENSE-CODE.txt', dest: '' },
@@ -359,7 +367,7 @@ export default defineConfig({
         // path (css/foo.css) lands at dist/css/foo.css, exactly where
         // index.html's `./css/foo.css` references resolve.
         { src: 'css/*.css', dest: '', transform: minifyCssTransform },
-        { src: 'img', dest: '' },
+        { src: `${imgDir}/*`, dest: 'img', rename: { stripBase: true } },
         // Ship only the fonts referenced from CSS; BowlbyOne.ttf and
         // BowlbyOneSC.ttf are unused (the .woff is loaded instead).
         { src: 'font/BowlbyOneSC.woff', dest: '' },
@@ -372,7 +380,6 @@ export default defineConfig({
         // CC BY-SA notice ships as LICENSE-ASSETS.txt + CREDITS.txt above.
       ],
     }),
-    swapInCasualAssets(),
     isPages
       ? pagesWebxdc()
       : buildXDC({ inDir: 'dist', outDir: '.', outFileName: `data-dealer-${variant}.xdc` }),

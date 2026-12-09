@@ -18,7 +18,8 @@
     "vite.config.js",
     "vitest.config.js",
     "playwright.config.ts",
-    "tools/quantize-assets.mjs"
+    "tools/quantize-assets.mjs",
+    "tools/serve-xdc.mjs"
   ],
   "exclude": ["node_modules", "dist"]
 }

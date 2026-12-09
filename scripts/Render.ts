@@ -14,16 +14,12 @@
 //     hook into scripts/dd-helpers.ts (the legacy `_.mixin` that
 //     used to attach these two template helpers onto vendor
 //     underscore — no longer loaded),
-//   - the publisher object that re-exports every Render* class /
-//     instance under its legacy unprefixed name (`Node` / `Sprite`
-//     / `ViewMap` / etc.) so external consumers and the
-//     publisher-introspecting devtools stamp keep working
-//     unchanged.
+//   - the publisher object that re-exports the Render* classes the
+//     game layer uses under their legacy unprefixed names (`Perp` /
+//     `ViewMap` / etc.).
 
 import { registerTemplateHelpers } from './dd-helpers.js';
-import { RenderCable, RenderPerpCable } from './render/RenderCables.js';
 import {
-  RenderDecorator,
   RenderDecoratorAmount,
   RenderDecoratorGear,
   RenderDecoratorLabel,
@@ -31,15 +27,9 @@ import {
   RenderDecoratorReady,
   RenderDecoratorTimer,
 } from './render/RenderDecorators.js';
-import { RenderDragHandler } from './render/RenderDragHandler.js';
-import { RenderNode } from './render/RenderNode.js';
+import type { RenderNode } from './render/RenderNode.js';
 import { applyRenderNodeFX } from './render/RenderNodeFX.js';
 import { RenderPerp } from './render/RenderPerp.js';
-import { RenderPerpSprite } from './render/RenderPerpSprite.js';
-import { RenderSet } from './render/RenderSet.js';
-import { RenderSlowTicker } from './render/RenderSlowTicker.js';
-import { RenderSprite } from './render/RenderSprite.js';
-import { RenderText } from './render/RenderText.js';
 import {
   RenderDBQueue,
   RenderMissionPerp,
@@ -49,7 +39,7 @@ import {
 } from './render/RenderTopLevelUI.js';
 import { RenderMainMenu, RenderStage, RenderViewMap, RenderViewTab } from './render/RenderViews.js';
 import { tickerSetFPS, tickerSetUseRAF } from './render/renderCreatejsTicker.js';
-import { _ids, _instances, getNode, getNodeById } from './render/renderRegistry.js';
+import { getNodeById } from './render/renderRegistry.js';
 import { renderSpriteHtml } from './render/renderSpriteHelper.js';
 
 // ── CreateJS vendor surface ────────────────────────────────────────────────
@@ -69,40 +59,28 @@ interface CreateJSGlobal {
 
 // ── publisher API surface ──────────────────────────────────────────────────
 //
-// Every entry mirrors the legacy IIFE publisher.  External
-// consumers (game/*.ts) cast through their own structural surfaces
-// since the wide class types here would couple their type graphs
-// to ours; we keep the publisher loose-but-named so consumers can
-// still discover the exported set.
+// Only the entries the game layer reads.  External consumers
+// (game/*.ts) cast through their own structural surfaces since the
+// wide class types here would couple their type graphs to ours.
+// Perp, MissionPerp, TopscorePerp, ViewTab, ViewMap and Stage are
+// looked up by name from GameNode.renderType (GameNode.render), so
+// grep for the quoted name before dropping one.
 
 export interface RenderApi {
-  _instances: Array<RenderNode | undefined>;
-  _ids: Record<string, RenderNode>;
-  get(id: number): RenderNode | undefined;
   getById(id: string): RenderNode | undefined;
-  DragHandler: typeof RenderDragHandler;
-  Set: typeof RenderSet;
-  Node: typeof RenderNode;
-  Text: typeof RenderText;
-  Sprite: typeof RenderSprite;
   Perp: typeof RenderPerp;
-  PerpSprite: typeof RenderPerpSprite;
-  PerpCable: typeof RenderPerpCable;
-  Decorator: typeof RenderDecorator;
   DecoratorReady: typeof RenderDecoratorReady;
   DecoratorAmount: typeof RenderDecoratorAmount;
   DecoratorLabel: typeof RenderDecoratorLabel;
   DecoratorTimer: typeof RenderDecoratorTimer;
   DecoratorGear: typeof RenderDecoratorGear;
   DecoratorNew: typeof RenderDecoratorNew;
-  Cable: typeof RenderCable;
   MissionPerp: typeof RenderMissionPerp;
   TopscorePerp: typeof RenderTopscorePerp;
   ViewTab: typeof RenderViewTab;
   ViewMap: typeof RenderViewMap;
   MainMenu: typeof RenderMainMenu;
   Stage: typeof RenderStage;
-  SlowTicker: typeof RenderSlowTicker;
   Statusbar: typeof RenderStatusbar;
   DBQueue: typeof RenderDBQueue;
 }
@@ -144,33 +122,20 @@ function Render(): RenderApi {
   // ── publisher ────────────────────────────────────────────────────────────
 
   return {
-    _instances,
-    _ids,
-    get: getNode,
     getById: getNodeById,
-    DragHandler: RenderDragHandler,
-    Set: RenderSet,
-    Node: RenderNode,
-    Text: RenderText,
-    Sprite: RenderSprite,
     Perp: RenderPerp,
-    PerpSprite: RenderPerpSprite,
-    PerpCable: RenderPerpCable,
-    Decorator: RenderDecorator,
     DecoratorReady: RenderDecoratorReady,
     DecoratorAmount: RenderDecoratorAmount,
     DecoratorLabel: RenderDecoratorLabel,
     DecoratorTimer: RenderDecoratorTimer,
     DecoratorGear: RenderDecoratorGear,
     DecoratorNew: RenderDecoratorNew,
-    Cable: RenderCable,
     MissionPerp: RenderMissionPerp,
     TopscorePerp: RenderTopscorePerp,
     ViewTab: RenderViewTab,
     ViewMap: RenderViewMap,
     MainMenu: RenderMainMenu,
     Stage: RenderStage,
-    SlowTicker: RenderSlowTicker,
     Statusbar: RenderStatusbar,
     DBQueue: RenderDBQueue,
   };

@@ -299,35 +299,29 @@ export class RenderStatusbar extends RenderNode {
     );
   }
 
+  /** Run `func` now and then every `time` ms until stopLoop(). */
   startLoop(func: () => void, time = 1000): void {
-    if (this.loop) {
-      window.clearTimeout(this.loop);
-    }
-    if (func) func();
-    this.loop = window.setTimeout(() => {
-      this.startLoop(func, time);
-    }, time);
+    this.stopLoop();
+    func();
+    this.loop = window.setInterval(func, time);
   }
 
   stopLoop(): void {
     if (this.loop) {
-      window.clearTimeout(this.loop);
+      window.clearInterval(this.loop);
     }
   }
 
+  /** Same as startLoop, on a second, independent timer. */
   startAutoLoop(func: () => void, time = 1000): void {
-    if (this.autoLoop) {
-      window.clearTimeout(this.autoLoop);
-    }
-    if (func) func();
-    this.autoLoop = window.setTimeout(() => {
-      this.startAutoLoop(func, time);
-    }, time);
+    this.stopAutoLoop();
+    func();
+    this.autoLoop = window.setInterval(func, time);
   }
 
   stopAutoLoop(): void {
     if (this.autoLoop) {
-      window.clearTimeout(this.autoLoop);
+      window.clearInterval(this.autoLoop);
       delete this.autoLoop;
     }
   }

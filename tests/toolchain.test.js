@@ -48,3 +48,23 @@ describe('vitest TypeScript test discovery', () => {
     expect(includeBody).toMatch(/\bmts\b/);
   });
 });
+
+// The e2e job and the baseline-update workflow run in the official Playwright
+// image, which carries one Chromium build.  If its tag drifts from the
+// installed @playwright/test, Playwright looks for a browser the image does
+// not have, and baselines rendered by one image are compared in another.
+describe('Playwright image matches @playwright/test', () => {
+  const lock = readFileSync(join(root, 'pnpm-lock.yaml'), 'utf8');
+  const locked = lock.match(/'@playwright\/test':\n\s+specifier: .+\n\s+version: (\S+)/)?.[1];
+  for (const wf of ['test.yml', 'update-screenshots.yml']) {
+    it(`.github/workflows/${wf}`, () => {
+      expect(locked, 'pnpm-lock.yaml must pin @playwright/test').toBeTruthy();
+      const src = readFileSync(join(root, '.github', 'workflows', wf), 'utf8');
+      const tags = [...src.matchAll(/mcr\.microsoft\.com\/playwright:v([\d.]+)-/g)].map(
+        (m) => m[1]
+      );
+      expect(tags.length).toBeGreaterThan(0);
+      for (const tag of tags) expect(tag).toBe(locked);
+    });
+  }
+});

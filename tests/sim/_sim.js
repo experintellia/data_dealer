@@ -1,5 +1,4 @@
 import ruleset from '../../data/ruleset_base.json';
-// @ts-nocheck — test helper, plain JS like the other tests/ helpers
 /**
  * Seeded random-session driver for wire-format / replay tests.
  *
@@ -79,6 +78,7 @@ function makeMessenger(chat, addr, name) {
       if (listener) listener(entry);
     },
     setUpdateListener(cb, serial) {
+      chat.listener = cb;
       const after = typeof serial === 'number' ? serial : 0;
       const max = chat.updates.length;
       for (const u of chat.updates) {
@@ -97,6 +97,25 @@ function makeMessenger(chat, addr, name) {
       );
     },
   };
+}
+
+/**
+ * Deliver one update to the device running on `chat` right now, as if it had
+ * just come in from the network (live, after boot's replay).  The update is
+ * stored like any other, so a later cold start replays it in this position.
+ */
+export function deliver(chat, payload) {
+  const serial = chat.updates.length + 1;
+  const entry = { payload: JSON.parse(JSON.stringify(payload)), serial, max_serial: serial };
+  chat.updates.push(entry);
+  if (chat.listener) chat.listener(entry);
+}
+
+/** A chat whose history holds these payloads in this order (serials renumbered). */
+export function chatOf(payloads) {
+  const chat = makeChat();
+  chat.updates = payloads.map((payload, i) => ({ payload, serial: i + 1, max_serial: i + 1 }));
+  return chat;
 }
 
 /**
@@ -251,6 +270,5 @@ export async function playRandom(rng, steps, { afterStep } = {}) {
 
 /** The parts of LocalState a cold start must reproduce exactly. */
 export function persistentView(s) {
-  const { last_seen_ts: _ts, ...rest } = s;
-  return JSON.parse(JSON.stringify(rest));
+  return JSON.parse(JSON.stringify(s));
 }

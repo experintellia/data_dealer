@@ -7,8 +7,6 @@
 //
 // Extracted from scripts/Game.js's IIFE in PR 14 of issue #147.
 
-import { type RenderApi, getRender } from '../Render.js';
-import appModule from '../app.js';
 import { ContactPopup } from '../components/popups/ContactPopup.js';
 import { toKSNum } from '../dd-helpers.js';
 import { type GameNodeConfig } from './GameNode.js';
@@ -101,61 +99,35 @@ export class ContactPerp extends GamePerp {
   }
 
   Charge(): void {
-    const gnode = this;
     const groot = this.groot;
-    const dataRec = (gnode.data || {}) as { charge_cost?: number };
-    const rn = gnode.renderNode as ContactRenderNodeLike | undefined;
+    const dataRec = (this.data || {}) as { charge_cost?: number };
+    const rn = this.renderNode as ContactRenderNodeLike | undefined;
     if ((dataRec.charge_cost ?? 0) > groot.cash_value) {
-      if (gnode.renderPopup && (gnode.renderPopup as RenderPopupLike).open) {
-        (gnode.renderPopup as RenderPopupLike).trigger('no_cash');
+      if (this.renderPopup && (this.renderPopup as RenderPopupLike).open) {
+        (this.renderPopup as RenderPopupLike).trigger('no_cash');
       } else {
         rn?.FXNoCash?.();
       }
       return;
     }
-    if (gnode.states.chargeRunning || !gnode.states.idle) return;
-    const chargeFn = appModule.getApplication().remote.chargePerp;
-    if (!chargeFn) return;
-    const path = gnode.path || '';
-    const call = chargeFn(path);
-    call
-      .done(function (data) {
-        if (!data.result) {
-          gnode._serverError(data);
-          return;
+    const popup = (): RenderPopupLike | undefined =>
+      this.renderPopup as RenderPopupLike | undefined;
+    this._sendCharge({
+      onError(r) {
+        if (r.error === 1) {
+          groot.reconcileAP(r);
+          if (popup()?.open) popup()?.trigger('no_AP');
+          else rn?.FXNoAP?.();
+        } else if (popup()?.open) {
+          popup()?.trigger('no_cash');
+        } else {
+          rn?.FXNoCash?.();
         }
-        const r = data.result;
-        if (r.error) {
-          if (r.error === 1) {
-            groot.reconcileAP(r);
-            if (gnode.renderPopup && (gnode.renderPopup as RenderPopupLike).open) {
-              (gnode.renderPopup as RenderPopupLike).trigger('no_AP');
-            } else {
-              rn?.FXNoAP?.();
-            }
-          } else {
-            if (gnode.renderPopup && (gnode.renderPopup as RenderPopupLike).open) {
-              (gnode.renderPopup as RenderPopupLike).trigger('no_cash');
-            } else {
-              rn?.FXNoCash?.();
-            }
-          }
-          return;
-        }
-        if (gnode.renderPopup) {
-          (gnode.renderPopup as RenderPopupLike).trigger('popup_close');
-        }
-        groot.updateGameValues(r.game_values || {}, r.levelup === true, r.missions);
+      },
+      onCharged() {
         rn?.FXCharge?.();
-        gnode.markTimer({
-          duration: r.duration ?? 0,
-          serverTime: 0,
-          serverStart: 0,
-        });
-      })
-      .fail(function (data) {
-        gnode._serverError(data);
-      });
+      },
+    });
   }
 
   collect(): void {
@@ -169,76 +141,37 @@ export class ContactPerp extends GamePerp {
       return;
     }
     if (!deco) return;
-    deco.setClickable(false);
-    deco.setFrame('active');
-    deco.FXPulse();
-    const collectFn = appModule.getApplication().remote.collectPerp;
-    if (!collectFn) return;
-    const path = gperp.path || '';
-    const call = collectFn(path);
-    call
-      .done(function (data) {
-        // FIXME: It would be better if data.result was in a predefined
-        // state to prevent testing for both, undefined _and_ null...
-        if (data.result?.result) {
-          const inner = data.result.result;
-          if (!inner.profile_set) return;
-          const amount = inner.profile_set.profiles_value;
-          if (popup) popup.trigger('popup_close');
-          groot.updateGameValues(
-            data.result.game_values || {},
-            data.result.levelup === true,
-            data.result.missions
-          );
-          if (data.result.karma_incident) {
-            groot.makeNotifications({
-              karma: { gestalt: data.result.karma_incident },
-            });
-          }
-          deco.FXBling({ text: toKSNum(amount), extendClass: 'ProfileBling' });
-          deco.FXSuck(function () {
-            (gperp.renderNode as ContactRenderNodeLike | undefined)?.FXDataOut?.();
-            delete gperp.renderReady;
-          });
-          groot.getDatabase().cue(inner.profile_set, inner.origin, inner.collect_id);
-          gperp.setState('idle', true);
-        } else if (data.result?.error) {
-          groot.reconcileAP(data.result);
-          if (popup) popup.trigger('no_AP');
-          else deco.FXNoAP();
-          deco.FXStop();
-          deco.setClickable(true);
-          deco.setFrame('normal');
-          console.warn('collect failed');
-        } else {
-          gperp._serverError(data);
+    gperp._sendCollect(
+      deco,
+      function (r) {
+        const inner = r.result;
+        if (!inner.profile_set) return;
+        const amount = inner.profile_set.profiles_value;
+        if (popup) popup.trigger('popup_close');
+        groot.updateGameValues(r.game_values || {}, r.levelup === true, r.missions);
+        if (r.karma_incident) {
+          groot.makeNotifications({ karma: { gestalt: r.karma_incident } });
         }
-      })
-      .fail(function () {
-        deco.FXError();
-        deco.FXStop();
-        deco.setClickable(true);
-        deco.setFrame('normal');
-      });
+        deco.FXBling({ text: toKSNum(amount), extendClass: 'ProfileBling' });
+        deco.FXSuck(function () {
+          (gperp.renderNode as ContactRenderNodeLike | undefined)?.FXDataOut?.();
+          delete gperp.renderReady;
+        });
+        groot.getDatabase().cue(inner.profile_set, inner.origin, inner.collect_id);
+        gperp.setState('idle', true);
+      },
+      function () {
+        if (popup) popup.trigger('no_AP');
+        else deco.FXNoAP();
+        console.warn('collect failed');
+      }
+    );
   }
 
   override markReady(): void {
-    const gperp = this;
     // Idempotent: a duplicate node_ready must not stack a 2nd DecoratorReady.
-    if (gperp.renderReady) return;
-    gperp.setState('idle', false);
-    gperp.setState('chargeRunning', false);
-    const timer = gperp.renderTimer as { FXPuff?(): void } | undefined;
-    timer?.FXPuff?.();
-    const Render = getRender() as Pick<RenderApi, 'DecoratorReady'>;
-    const rn = this.renderNode as RenderNodeLike | undefined;
-    const deco = rn?.addDecorator?.(new Render.DecoratorReady()) as DecoratorReadyLike | undefined;
-    if (!deco) return;
-    this.renderReady = deco;
-    deco.FXSproing();
-    deco.on('vclick', function (e: unknown) {
-      ContactPerp._stopProp(e);
-      gperp.collect();
-    });
+    if (this.renderReady) return;
+    const deco = this._showReady<DecoratorReadyLike>(() => this.collect());
+    if (deco) this.renderReady = deco;
   }
 }
