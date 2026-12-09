@@ -95,3 +95,26 @@ test('a swipe that starts on a leaderboard row scrolls the Leaderboard tab', asy
 
   await expect.poll(() => tabScrollTop(page, tab ?? '')).toBeGreaterThan(100);
 });
+
+// A still hold past the 1 s tap window is not a tap.  The card leaves its
+// touchstart uncancelled, so the touchend must still cancel the browser's
+// compatibility mouse events, or they would open the card after all.
+test('a long press on a mission card does not open the mission', async ({ page }) => {
+  await bootGame(page);
+  await page.locator('.mm-tab[data-button-id="Missions"]').dispatchEvent('click');
+  const card = page.locator('#Missions .MissionPerp:visible').first();
+  await expect(card).toBeVisible();
+  const box = await card.boundingBox();
+  if (!box) throw new Error('mission card has no box');
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+  await page.waitForTimeout(1_200);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await cdp.detach();
+
+  await page.waitForTimeout(500);
+  await expect(page.locator('.PopupBody.MissionBody')).toHaveCount(0);
+});
