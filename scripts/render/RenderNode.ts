@@ -711,6 +711,14 @@ export class RenderNode {
         if (touchStart) this.cancelClick = true;
       });
       this.on('mouseup touchend', (e) => {
+        // A native-scroll touch left its touchstart uncancelled, so cancel
+        // its touchend whether or not it was a tap: otherwise a still hold
+        // past the tap window gets compatibility mouse events, whose
+        // mousedown/mouseup would fire vclick after all.
+        if (e.type === 'touchend' && touchStart) {
+          touchStart = null;
+          if (e.originalEvent?.cancelable !== false) e.preventDefault();
+        }
         if (!this.cancelClick) {
           e.preventDefault();
           e.stopPropagation();

@@ -123,6 +123,7 @@ export interface JQueryRenderEvent {
   originalEvent?: {
     touches?: ArrayLike<{ pageX: number; pageY: number }>;
     changedTouches?: ArrayLike<{ pageX: number; pageY: number }>;
+    cancelable?: boolean;
   };
   target?: unknown;
   preventDefault(): void;
