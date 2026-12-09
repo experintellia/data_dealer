@@ -660,12 +660,37 @@ export class RenderNode {
     }
   }
 
+  /** Whether a touch on this node may pan its scrolling ancestor
+   *  natively.  Cards in a scrolling ViewTab (Missions, Leaderboard)
+   *  override this to `true`: a cancelled `touchstart` blocks native
+   *  scrolling, so a swipe that began on a card never scrolled the tab.
+   *  Map nodes keep the default, because the map pans in JS. */
+  protected allowsNativeTouchScroll(): boolean {
+    return false;
+  }
+
   setClickable(bit: boolean): void {
     this.cancelClick = true;
     if (bit) {
       this.clickable = true;
+      // Where the current native-scroll touch started (see below).
+      let touchStart: { x: number; y: number } | null = null;
+      const firstTouch = (e: NodeDomEvent) => {
+        const orig = e.originalEvent;
+        return orig?.touches?.[0] ?? orig?.changedTouches?.[0];
+      };
       this.on('mousedown touchstart', (e) => {
-        e.preventDefault();
+        touchStart = null;
+        if (e.type === 'touchstart' && this.allowsNativeTouchScroll()) {
+          // Leave the touch uncancelled so the browser can scroll.  A
+          // move past the tap slop (or a touchcancel) makes it a swipe,
+          // not a tap.  The touchend below still cancels a real tap, so
+          // no compatibility mouse events double-fire the click.
+          const t = firstTouch(e);
+          touchStart = t ? { x: t.pageX, y: t.pageY } : null;
+        } else {
+          e.preventDefault();
+        }
         e.stopPropagation();
         this.cancelClick = false;
         if (this.cancelClickTimeout !== undefined) {
@@ -675,7 +700,25 @@ export class RenderNode {
           this.cancelClick = true;
         }, 1000);
       });
+      this.on('touchmove', (e) => {
+        if (!touchStart) return;
+        const t = firstTouch(e);
+        if (t && Math.hypot(t.pageX - touchStart.x, t.pageY - touchStart.y) > 10) {
+          this.cancelClick = true;
+        }
+      });
+      this.on('touchcancel', () => {
+        if (touchStart) this.cancelClick = true;
+      });
       this.on('mouseup touchend', (e) => {
+        // A native-scroll touch left its touchstart uncancelled, so cancel
+        // its touchend whether or not it was a tap: otherwise a still hold
+        // past the tap window gets compatibility mouse events, whose
+        // mousedown/mouseup would fire vclick after all.
+        if (e.type === 'touchend' && touchStart) {
+          touchStart = null;
+          if (e.originalEvent?.cancelable !== false) e.preventDefault();
+        }
         if (!this.cancelClick) {
           e.preventDefault();
           e.stopPropagation();
@@ -714,6 +757,7 @@ export class RenderNode {
     } else {
       if (this.clickable) {
         this.off('mouseup touchend');
+        this.off('touchmove touchcancel');
         this.off('dblclick dbltap');
         this.off('mouseenter');
         this.off('mouseleave');

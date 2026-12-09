@@ -8,12 +8,9 @@
 // When the strip is too narrow for its tabs (the mobile City popup) it
 // scrolls horizontally; the effect below tracks the scroll position so
 // the CSS edge-fades only show on a side with more to reveal, and adds
-// pointer-drag (mouse + touch) + vertical-wheel scrolling.  It is
-// inert when the strip fits.  Touch drag is JS-driven rather than left
-// to native `overflow-x` panning because the engine's global touch
-// handlers can swallow the gesture; `touch-action: pan-y` (CSS) frees
-// the horizontal axis for these handlers while leaving vertical pans
-// to the browser.
+// mouse pointer-drag + vertical-wheel scrolling.  It is inert when the
+// strip fits.  Touch pans the strip natively (`overflow-x: auto`), with
+// the browser's momentum.
 
 import { useEffect, useRef } from 'preact/hooks';
 import { attachDragScroll } from './scrollDrag.js';

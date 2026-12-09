@@ -3579,15 +3579,15 @@ button {
     padding-bottom: 36px;
     -webkit-overflow-scrolling: touch;
   }
-  /* .PopupTokens / .PowerupsPage are the vertical scroll containers for
-   * token and powerup-slot grids — pan-x frees vertical for JS drag. */
+  /* The popup scroll containers (.PopupTokens / .PowerupsPage grids,
+   * .PopupSelector rows) pan natively on touch, with the browser's own
+   * momentum; scrollDrag.ts only drives mouse/pen drags.  A JS touch
+   * drag stopped dead on release, so iPhone flicks halted after a few
+   * pixels.  At either end the pan chains on to .PopupContent. */
   .PopupTokens,
-  .PowerupsPage {
-    touch-action: pan-x;
-  }
-  /* .PopupSelector is horizontal-only (page tabs) — pan-y frees horizontal. */
+  .PowerupsPage,
   .PopupSelector {
-    touch-action: pan-y;
+    -webkit-overflow-scrolling: touch;
   }
   /* Straddle the action buttons across the dialog bottom edge so half
    * sits inside the content area and the other half extends outside. */
@@ -3618,9 +3618,8 @@ button {
     overflow-y: hidden;
     padding: 6px 0 0;
     cursor: grab;
-    /* Horizontal axis is driven by PopupMenu.tsx's pointer-drag;
-       leave the vertical axis to the browser. */
-    touch-action: pan-y;
+    /* Touch pans natively on both axes; PopupMenu.tsx's pointer-drag
+       only handles mouse/pen. */
     -webkit-overflow-scrolling: touch;
     scrollbar-width: none;
   }
