@@ -3208,14 +3208,23 @@ button {
   }
 }
 
-/* --- Popup dialogs on narrow phone viewports ----------------------------
+/* --- Popup dialogs on narrow or short viewports -------------------------
+ * The dialog-fit blocks below apply at `(max-width: 768px)` and also at
+ * `(max-height: 640px)`: a phone held sideways is wider than 768 px (iPhone
+ * 13: 844 × 390) but far shorter than the ~560–630 px desktop dialog, which
+ * then ran off the top and bottom of the screen (close X above the
+ * viewport, action button below it).  640 px is just above the tallest
+ * desktop dialog (mission briefing + banner), so a desktop window only gets
+ * the phone layout when the desktop one would not have fitted anyway.
+ *
+ * Narrow viewports:
  * Base `.PopupBody { width: 588 }` + `.Popup { width: 600 }` overflow the
  * iPhone-SE 375-px viewport by ~106 px.  Generic shrink-to-viewport rule
  * covers every popup (Tutorial / LevelUp / Mission / Contact / Client /
  * Pusher / Token / Karma / About).  Per-variant rules below add layout
  * specifics (inner scroll for Mission, MarcoSpeech margin, etc.).
  * --------------------------------------------------------------------- */
-@media (max-width: 768px) {
+@media (max-width: 768px), (max-height: 640px) {
   .Popup {
     width: auto;
     margin: 0;
@@ -3335,7 +3344,7 @@ button {
  * the logo to 80×80 floated left, and flow the text full-width beside
  * and below it so it wraps inside the dialog.
  * --------------------------------------------------------------------- */
-@media (max-width: 768px) {
+@media (max-width: 768px), (max-height: 640px) {
   .PopupContainer .NotificationBody {
     height: auto;
   }
@@ -3412,7 +3421,7 @@ button {
  * (0,3,0) specificity so it beats the per-popup desktop header rules
  * (`.PopupBody.Status .PopupHeader { height:260px }`,
  * `.TokenPerp .PopupHeader { height:310px }`, …) on mobile. */
-@media (max-width: 768px) {
+@media (max-width: 768px), (max-height: 640px) {
   .PopupContainer .PopupBody .PopupHeader {
     flex-shrink: 0;
     height: auto;
@@ -3571,6 +3580,13 @@ button {
     display: flex;
     flex-direction: column;
     max-height: calc(100vh - 24px);
+  }
+  /* The mission briefing carries its "New mission!" banner above the
+   * body (24-px top margin, see `.PopupBody.MissionBody`).  Leave room for
+   * it, so on a screen shorter than the briefing (phone held sideways) the
+   * banner and the close X stay on screen and the goals scroll instead. */
+  .PopupContainer .PopupBody.MissionBody {
+    max-height: calc(100vh - 44px);
   }
   .PopupContainer .PopupContent {
     flex: 1 1 auto;
