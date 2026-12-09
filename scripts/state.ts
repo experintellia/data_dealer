@@ -97,6 +97,12 @@ export interface PeerEntry {
   display_name?: string;
   last_seen_ts?: number;
   last_seen_serial?: number | null;
+  /** seq / ts of the update the score fields came from (seq'd updates only). */
+  score_serial?: number;
+  score_ts?: number;
+  /** seq / ts of the setDisplayName the name came from (seq'd updates only). */
+  name_serial?: number;
+  name_ts?: number;
 }
 
 /**
@@ -120,8 +126,6 @@ export interface LocalState {
   game_values: GameValues;
   mission_goals: MissionGoal[];
   active_missions: string[];
-  /** Monotonic epoch-ms timestamp; guards against clock-skew rewinding progress. */
-  last_seen_ts: number;
   /** Highest `seq` among this player's own applied updates; the next
    *  update sent gets last_seq + 1.  Absent in older saves (= 0). */
   last_seq?: number;
@@ -245,7 +249,6 @@ var _defaultSeed: GameSeed = (defaultGameData as GameSeed) || { game_values: {} 
  *   game_values     — economy counters (xp, cash, karma, profiles, ap …)
  *   mission_goals   — mission progress rows
  *   active_missions — currently-active mission gestalt IDs
- *   last_seen_ts    — monotonic clock (clock-skew guard)
  *   node_counter    — monotonic node id counter for buyPerp
  *   integrated_ids  — set of collect_ids already processed by integrateCollected
  */
@@ -288,22 +291,12 @@ export function freshState(selfAddr?: string, seed?: GameSeed): LocalState {
     game_values: gv,
     mission_goals: [],
     active_missions: (src.active_missions || []).slice(),
-    last_seen_ts: 0,
     node_counter: 0,
     integrated_ids: {},
     mission_briefings_seen: {},
     tokens_seen: {},
     peers: {},
   };
-}
-
-/**
- * @deprecated Seed is now applied directly in freshState; this is kept as a
- * no-op shim so callers (e.g. LocalEngine.loadGame) compile during the
- * transition.  Remove once all call sites are gone.
- */
-export function seedNewGame(state: LocalState): LocalState {
-  return state;
 }
 
 // ---------------------------------------------------------------------------
@@ -365,7 +358,6 @@ export function buildSaveState(state: LocalState): SaveState {
     game_values: state.game_values,
     mission_goals: state.mission_goals,
     active_missions: state.active_missions,
-    last_seen_ts: state.last_seen_ts,
     node_counter: state.node_counter,
     integrated_ids: state.integrated_ids,
     mission_briefings_seen: state.mission_briefings_seen,
@@ -652,6 +644,67 @@ reducers.buyPerp = function buyPerpReducer(state, delta) {
   });
 };
 
+// TokenPerp gestalts as the ruleset names them.  Also keeps keys such as
+// '__proto__' or 'constructor' from an untrusted share map out of the tree.
+var TOKEN_GESTALT_RE = /^(?:token|origin|supertoken)\d+$/;
+
+/**
+ * gestalt → instance_data.amount for every TokenPerp node (0 when unset),
+ * mirroring the GameRoot.DBTokens map the UI keys upgrade math against.
+ */
+export function buildTokenMap(nodes: GameNode[] | undefined): Record<string, number> {
+  var out: Record<string, number> = {};
+  (nodes || []).forEach(function (n) {
+    if (n.game_type === 'TokenPerp' && n.gestalt && n.instance_data) {
+      var amt = n.instance_data.amount;
+      out[n.gestalt] = typeof amt === 'number' ? amt : 0;
+    }
+  });
+  return out;
+}
+
+function _isTokenAt(nodes: GameNode[], path: string): boolean {
+  for (var i = 0; i < nodes.length; i++) {
+    var n = nodes[i];
+    if (n && n.full_path === path) return n.game_type === 'TokenPerp';
+  }
+  return false;
+}
+
+// integrateCollected's compact shape: absolute shares per token gestalt.
+// Only `amount` changes on an existing token (its position, charge and
+// upgrade snapshot stay); a gestalt the database lacks becomes a new
+// TokenPerp under Database, as the handler's merge created it.
+function _applyTokenShares(nodes: GameNode[], shares: Record<string, unknown>): GameNode[] {
+  var valid: Record<string, number> = {};
+  Object.keys(shares).forEach(function (g) {
+    var v = shares[g];
+    if (TOKEN_GESTALT_RE.test(g) && typeof v === 'number' && Number.isFinite(v)) valid[g] = v;
+  });
+  var seen: Record<string, boolean> = {};
+  var out = nodes.map(function (n) {
+    if (n.game_type !== 'TokenPerp' || !n.gestalt) return n;
+    var share = valid[n.gestalt];
+    if (share === undefined) return n;
+    seen[n.gestalt] = true;
+    return Object.assign({}, n, {
+      instance_data: Object.assign({}, n.instance_data, { amount: share }),
+    });
+  });
+  Object.keys(valid).forEach(function (g) {
+    if (seen[g]) return;
+    out.push({
+      game_id: g,
+      gestalt: g,
+      game_type: 'TokenPerp',
+      full_type: 'TokenPerp:' + g,
+      full_path: 'Database.' + g,
+      instance_data: { amount: valid[g] as number },
+    });
+  });
+  return out;
+}
+
 reducers.chargePerp = function chargePerpReducer(state, delta) {
   var r = delta.result || {};
   var chargeEntry = r.chargeEntry;
@@ -666,6 +719,22 @@ reducers.chargePerp = function chargePerpReducer(state, delta) {
     chargeEntry.result && chargeEntry.result.last_upgrade_data
       ? chargeEntry.result.last_upgrade_data
       : undefined;
+  // Compact deltas leave the token-upgrade snapshot out: it is the database
+  // as it stands right before this charge, which is exactly the state this
+  // reducer applies to (handlers are serialized and wait for their echo).
+  // Legacy deltas still carry it and win.  A legacy delta is recognised by
+  // cashDelta (every pre-compact chargePerp sent it); one without a snapshot
+  // keeps replaying to "no snapshot", as it always did.
+  var compact = r.cashDelta === undefined;
+  if (lastUpgradeData === undefined && compact && _isTokenAt(nodes, path)) {
+    lastUpgradeData = {
+      profiles_value: (state.game_values && state.game_values.profiles_value) || 0,
+      token_map: buildTokenMap(nodes),
+    };
+    chargeEntry = Object.assign({}, chargeEntry, {
+      result: Object.assign({}, chargeEntry.result, { last_upgrade_data: lastUpgradeData }),
+    });
+  }
   var newNodes = nodes.map(function (n) {
     if (n.full_path !== path) return n;
     var newInstance: Record<string, any> = Object.assign({}, n.instance_data, {
@@ -677,12 +746,13 @@ reducers.chargePerp = function chargePerpReducer(state, delta) {
     return Object.assign({}, n, { instance_data: newInstance });
   });
 
-  var stillCharging = _filterByPath(state.nodes_charging, chargeEntry.path) as ChargingEntry[];
+  var stillCharging = _filterByPath(state.nodes_charging, path) as ChargingEntry[];
 
   // Snapshot pattern (#119/#120): the handler emits the post-mutation
   // game_values in r.game_values; applying it via Object.assign is idempotent
-  // under self-echo. The incremental form below remains as a fallback for
-  // already-persisted pre-fix deltas so they still replay correctly.
+  // under self-echo. The incremental form below (cashDelta / xpInc, no longer
+  // sent) remains as a fallback for already-persisted pre-fix deltas so they
+  // still replay correctly.
   var gv = state.game_values || {};
   var newGv: GameValues;
   if (r.game_values) {
@@ -772,7 +842,10 @@ reducers.integrateCollected = function integrateCollectedReducer(state, delta) {
     : state.game_values;
 
   var newNodes = state.nodes;
-  if (r.nodes && r.nodes.length) {
+  if (r.shares && typeof r.shares === 'object') {
+    newNodes = _applyTokenShares(state.nodes || [], r.shares);
+  } else if (r.nodes && r.nodes.length) {
+    // Legacy shape: whole token nodes, instance_data replaced wholesale.
     var existingPaths: Record<string, boolean> = {};
     var updMap: Record<string, any> = {};
     r.nodes.forEach(function (u: any) {
@@ -867,13 +940,9 @@ reducers.importSave = function importSaveReducer(state, delta) {
     addr: state.addr,
     peers: state.peers,
     schema_version: SCHEMA_VERSION,
-    // Respect the monotonic clock guard: never let an imported timestamp
-    // rewind below the value applyDelta already advanced to.
-    last_seen_ts: Math.max(
-      state.last_seen_ts || 0,
-      typeof snap.last_seen_ts === 'number' ? snap.last_seen_ts : 0
-    ),
   });
+  // Saves exported before the last_seen_ts field was dropped still carry it.
+  delete (merged as { last_seen_ts?: unknown }).last_seen_ts;
   return merged;
 };
 
@@ -890,6 +959,30 @@ reducers.importSave = function importSaveReducer(state, delta) {
 // only fires when a stale delta arrives out-of-band (e.g. a re-delivered echo
 // with an old timestamp, or a hypothetical multi-device race).  It makes the
 // aggregator timestamp-LWW rather than insertion-order-LWW.
+// Whether `delta` is older than the update a leaderboard row part came from
+// (prevSeq / prevTs: that update's seq and ts; absent means none yet).
+function _isStalePeerUpdate(delta: Delta, prevSeq: unknown, prevTs: unknown): boolean {
+  var ts = typeof prevTs === 'number' ? prevTs : Number.NEGATIVE_INFINITY;
+  if (typeof delta.seq === 'number' && typeof prevSeq === 'number') {
+    if (delta.seq < prevSeq) return true;
+    return delta.seq === prevSeq && typeof delta.ts === 'number' && delta.ts < ts;
+  }
+  return typeof delta.ts === 'number' && delta.ts < ts;
+}
+
+// Records which update a row part (score or name) came from.  Only updates
+// with a seq get the stamps, so rows built from older history look as before.
+function _stampPeerPart(
+  peer: PeerEntry,
+  delta: Delta,
+  serialKey: 'score_serial' | 'name_serial',
+  tsKey: 'score_ts' | 'name_ts'
+): void {
+  if (typeof delta.seq !== 'number') return;
+  peer[serialKey] = delta.seq;
+  if (typeof delta.ts === 'number') peer[tsKey] = delta.ts;
+}
+
 function _applyPeerDelta(state: LocalState, delta: Delta): LocalState {
   var addr = delta.addr;
   // '__proto__' would replace newPeers' prototype below instead of adding a row
@@ -904,38 +997,52 @@ function _applyPeerDelta(state: LocalState, delta: Delta): LocalState {
   // the sender's wall clock, and one far-future ts would freeze the row.
   // A tie (the same seq from two of the player's devices) goes to the later
   // ts.  Older history without seq falls back to ts alone.
-  var prevSeq = typeof existing.last_seen_serial === 'number' ? existing.last_seen_serial : null;
-  var prevTs =
-    typeof existing.last_seen_ts === 'number' ? existing.last_seen_ts : Number.NEGATIVE_INFINITY;
-  if (typeof delta.seq === 'number' && prevSeq !== null) {
-    if (delta.seq < prevSeq) return state;
-    if (delta.seq === prevSeq && typeof delta.ts === 'number' && delta.ts < prevTs) return state;
-  } else if (typeof delta.ts === 'number' && delta.ts < prevTs) {
-    return state;
-  }
+  //
+  // The score and the name are ordered separately: most updates carry no
+  // game_values (setDisplayName, markTokenSeen, setPerpCoordinates…), and if
+  // the newest update overall were such a one, arriving first, the older
+  // ones carrying the score would be dropped and the row would show no
+  // score at all.  So each part keeps the stamp of the update it came from.
+  var gv = delta.result && delta.result.game_values;
+  var dname = delta.op === 'setDisplayName' ? (delta.args || [])[0] : undefined;
+  var hasName = typeof dname === 'string' && dname.length > 0;
+  var newest = !_isStalePeerUpdate(delta, existing.last_seen_serial, existing.last_seen_ts);
+  // Until a row has seen a seq'd update for a part, that part is ordered
+  // like the whole row was before: by last_seen (older history has no seq).
+  var seqRow = typeof existing.last_seen_serial === 'number';
+  var newScore =
+    !!gv &&
+    (typeof delta.seq === 'number' && (seqRow || existing.score_serial !== undefined)
+      ? !_isStalePeerUpdate(delta, existing.score_serial, existing.score_ts)
+      : newest);
+  var newName =
+    hasName &&
+    (typeof delta.seq === 'number' && (seqRow || existing.name_serial !== undefined)
+      ? !_isStalePeerUpdate(delta, existing.name_serial, existing.name_ts)
+      : newest);
+  if (!newScore && !newName && !newest) return state;
 
   var peer: PeerEntry = Object.assign({}, existing);
 
-  var gv = delta.result && delta.result.game_values;
-  if (gv) {
+  if (newScore && gv) {
     if (typeof gv.cash_value === 'number') peer.cash = gv.cash_value;
     if (typeof gv.profiles_value === 'number') peer.profiles = gv.profiles_value;
     if (typeof gv.xp_value === 'number') peer.xp = gv.xp_value;
     if (typeof gv.xp_level === 'number') peer.level = gv.xp_level;
     if (typeof gv.cash_spent === 'number') peer.spent = gv.cash_spent;
+    _stampPeerPart(peer, delta, 'score_serial', 'score_ts');
   }
 
-  if (delta.op === 'setDisplayName') {
-    var args = delta.args || [];
-    var dname = args[0];
-    if (typeof dname === 'string' && dname.length > 0) {
-      peer.display_name = dname;
-    }
+  if (newName) {
+    peer.display_name = dname as string;
+    _stampPeerPart(peer, delta, 'name_serial', 'name_ts');
   }
 
-  if (typeof delta.ts === 'number') peer.last_seen_ts = delta.ts;
-  if (typeof delta.seq === 'number') peer.last_seen_serial = delta.seq;
-  else if (!('last_seen_serial' in peer)) peer.last_seen_serial = null;
+  if (newest) {
+    if (typeof delta.ts === 'number') peer.last_seen_ts = delta.ts;
+    if (typeof delta.seq === 'number') peer.last_seen_serial = delta.seq;
+    else if (!('last_seen_serial' in peer)) peer.last_seen_serial = null;
+  }
 
   var newPeers = Object.assign({}, peers);
   newPeers[addr] = peer;
@@ -954,24 +1061,14 @@ function _applyPeerDelta(state: LocalState, delta: Delta): LocalState {
  *
  * Guards applied (in order):
  *   1. Malformed delta  → return state unchanged
- *   2. Schema-version mismatch → reset to freshState (graceful forward-compat)
+ *   2. Peer aggregator (every delta, own or foreign)
  *   3. Other-peer or missing addr → skip (Phase 6 leaderboard handles cross-user deltas)
- *   4. Clock-skew guard → last_seen_ts = max(Date.now(), last_seen_ts)
- *   5. Dispatch to reducer[delta.op]; unknown op → return guarded state as-is
- *   6. Reducer result failing _isSaveState → return guarded state as-is
+ *   4. Dispatch to reducer[delta.op]; unknown op → return state as-is
+ *   5. Reducer result failing _isSaveState → return state as-is
  */
 export function applyDelta(state: LocalState, delta: any): LocalState {
   if (!delta || typeof delta !== 'object' || delta.kind !== 'delta') {
     return state;
-  }
-
-  // Guard 2: schema version mismatch — reset rather than crash.
-  // Deferred when state.addr is empty: addr has not been seeded yet, so
-  // resetting now would produce a fresh state that also has addr='' which
-  // Guard 3 then uses to block all subsequent own-addr deltas.  The reset
-  // fires on the first delta after boot() seeds the real addr.
-  if (state.addr && state.schema_version !== SCHEMA_VERSION) {
-    return freshState(state.addr);
   }
 
   // Peer aggregator: runs for every delta regardless of addr.  Updates
@@ -991,20 +1088,15 @@ export function applyDelta(state: LocalState, delta: any): LocalState {
     return state;
   }
 
-  // Guard 4: monotonic clock — wrong system clock (or stale test override)
-  // never rewinds stored progress; clockNow() is injectable from clock.js.
-  var now = Math.max(clockNow(), state.last_seen_ts);
-  var next = Object.assign({}, state, { last_seen_ts: now });
-
-  // Guard 5: dispatch
+  // Guard 4: dispatch
   var reducer = reducers[delta.op];
   if (!reducer) {
-    return _withLastSeq(next, delta as Delta);
+    return _withLastSeq(state, delta as Delta);
   }
-  // Guard 6: drop a result that loadGame / the materializer couldn't iterate.
+  // Guard 5: drop a result that loadGame / the materializer couldn't iterate.
   // ponytail: rescans the whole state per delta, O(nodes); cheap at game sizes.
-  var out = reducer(next, delta as Delta);
-  var result = _isSaveState(out) ? out : next;
+  var out = reducer(state, delta as Delta);
+  var result = _isSaveState(out) ? out : state;
   // Track the own update counter after the reducer, so no reducer (e.g.
   // importSave replacing the state) can move it backwards.
   return _withLastSeq(result, delta as Delta);

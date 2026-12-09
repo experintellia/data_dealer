@@ -38,19 +38,6 @@ it('charges complete after 1 day', () => {
 });
 ```
 
-### Clock-skew guard
-
-`scripts/state.js` applies `Math.max(clockNow(), state.last_seen_ts)` before
-every reducer call.  This means:
-
-- Setting the override **forward** in time works as expected — charges fire,
-  AP accumulates.
-- Setting the override **behind** the highest previously-recorded `last_seen_ts`
-  does **not** rewind stored progress; the guard clamps to the recorded floor.
-
-This mirrors the production clock-skew guard that protects against devices with
-misconfigured system clocks.
-
 ### Using the clock from a browser devtools session
 
 When the app URL contains `?devtools=1`, the page exposes `window.__dd`:

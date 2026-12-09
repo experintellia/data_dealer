@@ -262,6 +262,24 @@ describe('loadGame — fresh state', () => {
     expect(typeof gv.ap_initial).toBe('number');
     expect(typeof gv.ap_offset).toBe('number');
   });
+
+  // dd_app views.py getGame: ap_offset = now − the last regen tick boundary
+  // (helpers.calculateAP), so APTicker.start(offset) fires the next tick on
+  // the engine's ap_update + k·ap_inc_interval grid instead of a full
+  // interval after load.
+  it('ap_offset is the time elapsed since the last AP regen tick', async () => {
+    setOverride(FIXED_NOW);
+    setState(
+      mkState({
+        game_values: { ap_snapshot: 1, ap_update: FIXED_NOW - 250_000, ap_inc_interval: 120_000 },
+      })
+    );
+    const { result } = await loadGame();
+    clearOverride();
+    const gv = result.type_data.game_values;
+    expect(gv.ap_initial).toBe(3); // two ticks regenerated
+    expect(gv.ap_offset).toBe(10_000); // 250 000 − 2 × 120 000
+  });
 });
 
 // ── loadGame — replayed history ───────────────────────────────────────────────
@@ -1189,6 +1207,22 @@ describe('buyPerp — happy path (contact gestalt)', () => {
     expect(s.db_queue[0].origin).toBe('Imperium.contact001');
   });
 
+  it('leaves locked data points (amount 0) out of the first batch, like dd_app', async () => {
+    // project001's ruleset tokens include seven with amount 0 that only an
+    // upgrade unlocks (token011, token012, token064, token065, token129,
+    // token130, token132). dd_app chargecollect.getTokensMap keeps amount > 0.
+    const { result } = await buyPerp('Imperium', 'project001');
+    expect(result.error).toBeUndefined();
+    const tokensMap = result.profile_set.profile_set.tokens_map;
+    expect(Object.keys(tokensMap).length).toBeGreaterThan(0);
+    for (const [gestalt, t] of Object.entries(tokensMap)) {
+      expect(t.amount, gestalt).toBeGreaterThan(0);
+    }
+    expect(tokensMap).not.toHaveProperty('token011');
+    const queued = getState().db_queue.find((e) => e.origin === 'Imperium.project001');
+    expect(queued.profile_set.tokens_map).toEqual(tokensMap);
+  });
+
   it('game_id is stable and unique across two buys', async () => {
     const r1 = await buyPerp('Imperium', 'contact001');
     // city002: required_level 1, price 0 — always accessible
@@ -1347,10 +1381,10 @@ describe('buySlots — happy path', () => {
     expect(result.game_values.cash_spent).toBe(before + 13);
   });
 
-  it('increments xp_value', async () => {
+  it('awards no xp_value (dd_app views.py buySlots: xp_increment = 0)', async () => {
     const before = getState().game_values.xp_value;
     const { result } = await buySlots(PROJECT_NODE.full_path, 'ad', 1);
-    expect(result.game_values.xp_value).toBeGreaterThan(before);
+    expect(result.game_values.xp_value).toBe(before);
   });
 
   it('persists updated state', async () => {
@@ -1371,9 +1405,9 @@ describe('buySlots — failure: insufficient cash', () => {
   });
 });
 
-// buySlots xp_inc=1; starting at xp_value=9/xp_level=1 lands at xp=10,
-// which meets L1's xp_max threshold and promotes to level 2 (ap_max=8).
-describe('buySlots — level-up refills ap_snapshot and raises ap_max', () => {
+// buySlots grants no XP, so it can never level up: at xp_value=9 (one short
+// of L1's xp_max) the player stays on level 1.
+describe('buySlots — no XP, no level-up', () => {
   beforeEach(() => {
     setOverride(FIXED_NOW);
     setState(
@@ -1381,9 +1415,6 @@ describe('buySlots — level-up refills ap_snapshot and raises ap_max', () => {
         game_values: Object.assign({}, freshState('test@local').game_values, {
           xp_value: 9,
           xp_level: 1,
-          ap_snapshot: 2,
-          ap_max: 6,
-          ap_update: FIXED_NOW,
           cash_value: 1000,
         }),
       })
@@ -1391,19 +1422,12 @@ describe('buySlots — level-up refills ap_snapshot and raises ap_max', () => {
   });
   afterEach(() => clearOverride());
 
-  it('returns levelup=true and refills ap_snapshot to the new ap_max', async () => {
+  it('stays at xp 9 and level 1', async () => {
     const { result } = await buySlots(PROJECT_NODE.full_path, 'ad', 1);
-    expect(result.levelup).toBe(true);
-    expect(result.game_values.xp_level).toBe(2);
-    expect(result.game_values.ap_snapshot).toBe(8);
-    expect(result.game_values.ap_max).toBe(8);
-  });
-
-  it('keeps the refill across a subsequent materialize() pass', async () => {
-    await buySlots(PROJECT_NODE.full_path, 'ad', 1);
-    const mat = materialize(getState(), FIXED_NOW + 1);
-    expect(mat.state.game_values.ap_snapshot).toBe(8);
-    expect(mat.state.game_values.ap_max).toBe(8);
+    expect(result.levelup).toBe(false);
+    expect(result.game_values.xp_value).toBe(9);
+    expect(result.game_values.xp_level).toBe(1);
+    expect(getState().game_values.xp_value).toBe(9);
   });
 });
 

@@ -51,8 +51,6 @@
   width:32px;
   height:32px;
   background-position: -329px -860px;
-  -webkit-animation: AniRotate 1s linear infinite;
-  -moz-animation: AniRotate 1s linear infinite;
   animation: AniRotate 1s linear infinite;
   margin: 0px 8px -6px 8px;
 }
@@ -118,8 +116,6 @@
   background: url(../img/MainSprites.png) no-repeat;
   background-position: -479px -608px;
   z-index:1;
-  -webkit-transition: background-position 0.2s, -webkit-transform 0.2s, top 0.2s ease 0.3s;
-  -moz-transition: background-position 0.2s, -moz-transform 0.2s, top 0.2s ease 0.3s;
   transition: background-position 0.2s, transform 0.2s, top 0.2s ease 0.3s;
   opacity:1;
 }
@@ -147,14 +143,10 @@
 .DatabaseQueueItem.selected,
 .DatabaseQueueItem:hover {
   background-position:-479px -630px;
-  -webkit-transform: scale(1.08);
-  -moz-transform: scale(1.08);
   transform: scale(1.08);
 }
 
 .DatabaseQueueItem.merging {
-  -webkit-transition: none;
-  -moz-transition: none;
   transition: none;
   background-position:-579px -630px;
 }
@@ -238,7 +230,6 @@
 
 .ViewTab {
   box-sizing:border-box;
-  -moz-box-sizing:border-box;
   padding-top:50px;
   width: 100% !important;
   height: 100% !important;
@@ -255,8 +246,6 @@
 .ViewMapContainer {
   position:absolute;
   overflow: hidden;
-  -webkit-transition: opacity 0.2s linear, visibility 0.2s linear;
-  -moz-transition: opacity 0.2s linear, visibility 0.2s linear;
   transition: opacity 0.2s linear, visibility 0.2s linear;
   width:100%;
   height:100%;
@@ -266,7 +255,6 @@
   position: relative;
   z-index: -2;
   -webkit-backface-visibility: hidden;
-  -moz-backface-visibility: hidden;
   backface-visibility: hidden;
 }
 
@@ -306,14 +294,10 @@
   cursor: default;
 }
 .ZoomControls div.disabled:hover {
-  -webkit-transform: none;
-  -moz-transform: none;
   transform: none;
 }
 
 .ZoomControls div:hover {
-  -webkit-transform: scale(1.1,1.1);
-  -moz-transform: scale(1.1,1.1);
   transform: scale(1.1,1.1);
 }
 
@@ -327,8 +311,6 @@
   left: 0;
   width: 100%;
   height: 100%;
-  -webkit-transition: background 0.25s linear, visibility 0.25s linear, box-shadow 0.25s;
-  -moz-transition: background 0.25s linear, visibility 0.25s linear, box-shadow 0.25s;
   transition: background 0.25s;
 }
 .PopupContainer.lockOn {
@@ -336,8 +318,6 @@
   background: transparent;
   visibility: visible;
   box-shadow: 0px 0px 256px #000 inset;
-  -webkit-transition: none;
-  -moz-transition: none;
   transition: none;
   /* Sit above the in-Stage `.Statusbar` (z=10000) so its status
    * indicators don't paint over the popup header.  Stays below
@@ -373,8 +353,6 @@
 .PopupContainer.lockOn.Mission,
 .PopupContainer.lockOn.LevelUp {
   transition: background 0.15s linear, visibility 0.15s linear, box-shadow 0.15s;
-  -moz-transition: background 0.15s linear, visibility 0.15s linear, box-shadow 0.15s;
-  -webkit-transition: background 0.15s linear, visibility 0.15s linear, box-shadow 0.15s;
 }
 /* Phase 2 (#80): Preact-managed dialogs are plain DOM with no
    RenderNode transform, so the legacy JS-computed translate3d that
@@ -619,8 +597,6 @@
   display:inline-block;
   position: relative;
   z-index:-1;
-  -webkit-animation: AniJump 6s linear infinite normal;
-  -moz-animation: AniJump 6s linear infinite normal;
   animation: AniJump 6s linear infinite normal;
 }
 
@@ -660,8 +636,6 @@
   border-radius:22px;
   position:relative;
   z-index:1000;
-  -webkit-transform-origin:50% 50% !important;
-  -moz-transform-origin:50% 50% !important;
   transform-origin:50% 50% !important;
   height:auto;
   width:600px;
@@ -669,18 +643,11 @@
 .Popup.close {
   border:6px solid rgba(64,64,64,0);
   box-shadow:none;
-  -webkit-transition: visibility 0.2s;
-  -moz-transition: visibility 0.2s;
   transition: visibility 0.2s;
   visibility:hidden;
 }
 .Popup.close .PopupBody {
   transition: transform 0.2s;
-  -webkit-transition: -webkit-transform 0.2s;
-  -webkit-transform:scale(2,0) !important;
-  -webkit-transform-origin:50% 50% !important;
-  -moz-transform:scale(2,0) !important;
-  -moz-transition: -moz-transform 0.2s;
   transition: transform 0.2s;
   transform:scale(2,0) !important;
   transform-origin:50% 50% !important;
@@ -695,12 +662,7 @@
 .SubpopContainer,
 .PopupContent {
   background: #ffffff;
-  background: -moz-linear-gradient(left,  #ffffff 0%, #eeeeee 100%);
-  background: -webkit-gradient(linear, left top, right top, color-stop(0%,#ffffff), color-stop(100%,#eeeeee));
-  background: -webkit-linear-gradient(left,  #ffffff 0%,#eeeeee 100%);
-  background: -o-linear-gradient(left,  #ffffff 0%,#eeeeee 100%);
   background: linear-gradient(to right,  #ffffff 0%,#eeeeee 100%);
-  filter: progid:DXImageTransform.Microsoft.gradient( startColorstr='#ffffff', endColorstr='#eeeeee',GradientType=1 );
 }
 
 
@@ -972,22 +934,16 @@
 }
 
 .MissionGoal.small .MissionGoalSprite {
-  -webkit-transform: scale(0.25);
-  -moz-transform: scale(0.25);
   transform: scale(0.25);
 }
 
 .MissionGoalSprite {
-  -webkit-transform: scale(0.4);
-  -moz-transform: scale(0.4);
   transform: scale(0.4);
   position: absolute;
   top: -6px;
   left: -6px;
   width: 180px;
   height: 180px;
-  -webkit-transform-origin: 0px 0px;
-  -moz-transform-origin: 0px 0px;
   transform-origin: 0px 0px;
 }
 
@@ -1007,9 +963,6 @@
 }
 
 .MissionGoal.small .MissionGoalStatus {
-  -webkit-transform: scale(0.75);
-  -moz-transform: scale(0.75);
-  -o-transform: scale(0.75);
   transform: scale(0.75);
   top: -23px;
 }
@@ -1055,28 +1008,18 @@
   box-shadow: -4px -4px 0px #009fd9 inset;
 }
 .MissionBody.Complete .MissionReward .RenderSprite {
-  -webkit-animation: AniNew 0.3s linear infinite alternate;
-  -moz-animation: AniNew 0.3s linear infinite alternate;
   animation: AniNew 0.3s linear infinite alternate;
 }
 .MissionBody.Complete .MissionReward.Cash .RenderSPrite {
-  -webkit-animation: AniNew 0.3s linear infinite alternate;
-  -moz-animation: AniNew 0.3s linear infinite alternate;
   animation: AniNew 0.3s linear infinite alternate;
 }
 .MissionBody.Complete .MissionReward.Risk .RenderSprite {
-  -webkit-animation: AniNew 0.31s linear infinite alternate;
-  -moz-animation: AniNew 0.31s linear infinite alternate;
   animation: AniNew 0.31s linear infinite alternate;
 }
 .MissionBody.Complete .MissionReward.Profiles .RenderSprite {
-  -webkit-animation: AniNew 0.32s linear infinite alternate;
-  -moz-animation: AniNew 0.32s linear infinite alternate;
   animation: AniNew 0.32s linear infinite alternate;
 }
 .MissionBody.Complete .MissionReward.XP .RenderSprite {
-  -webkit-animation: AniNew 0.33s linear infinite alternate;
-  -moz-animation: AniNew 0.33s linear infinite alternate;
   animation: AniNew 0.33s linear infinite alternate;
 }
 
@@ -1112,8 +1055,6 @@
 }
 
 #DisplayName.error {
-  -webkit-animation: AniErrorText 0.4s linear;
-  -moz-animation: AniErrorText 0.4s linear;
   animation: AniErrorText 0.4s linear;
 }
 
@@ -1324,19 +1265,13 @@
 .small .PopupToken.locked:hover .PopupTokenPerp,
 .small .PopupTokenPerp.locked {
   height: 40px;
-  -webkit-transform: scale(0.6);
-  -moz-transform: scale(0.6);
   transform: scale(0.6);
   margin-left: -5px;
   margin-top: -12px;
   width: 40px;
-  -webkit-transform-origin: 40px 40px;
-  -moz-transform-origin: 40px 40px;
   transform-origin: 40px 40px;
 }
 .small .PopupTokenPerp:hover {
-  -webkit-transform:scale(0.68,0.68);
-  -moz-transform:scale(0.68,0.68);
   transform:scale(0.68,0.68);
 }
 
@@ -1348,22 +1283,16 @@
 }
 
 .PopupToken.locked:hover .PopupTokenPerp {
-  -webkit-transform:inherit;
-  -moz-transform:inherit;
   transform:inherit;
 }
 
 .PopupPerp .RenderSprite,
 .PopupTokenPerp {
   height:80px;
-  -webkit-transform-origin:50% 50%;
-  -moz-transform-origin:50% 50%;
   transform-origin:50% 50%;
 }
 
 .PopupTokenPerp:hover {
-  -webkit-transform:scale(1.08,1.08);
-  -moz-transform:scale(1.08,1.08);
   transform:scale(1.08,1.08);
 }
 
@@ -1433,8 +1362,6 @@
   border: 2px solid #700;
   box-shadow: 2px 2px 0px #700, 0px 2px 8px rgba(0,0,0,0.5);
   line-height:32px;
-  -webkit-transition: none;
-  -moz-transition: none;
   transition: none;
   z-index: 1000;
 }
@@ -1446,12 +1373,8 @@
 }
 .SubpopClose:hover,
 .PopupClose:hover {
-  -webkit-transition: none;
-  -moz-transition: none;
   transition: none;
   box-shadow: 2px 2px 0px #700, 0px 2px 8px rgba(0,0,0,0.5), 3px 3px 0px #009FD9, 0px 0px 16px #009FD9, 3px 3px 16px #009FD9;
-  -webkit-transform:scale(1.1,1.1);
-  -moz-transform:scale(1.1,1.1);
   transform:scale(1.1,1.1);
 }
 .PopupLogo {
@@ -1720,8 +1643,6 @@
   position: absolute;
   top: -38px;
   left: 12px;
-  -webkit-animation: AniJump 6s linear infinite normal;
-  -moz-animation: AniJump 6s linear infinite normal;
   animation: AniJump 6s linear infinite normal;
 }
 
@@ -1826,8 +1747,6 @@
   height: 322px;
   border-radius: 6px;
   box-shadow: 0px 0px 2px #404040 inset;
-  -webkit-transition: opacity 0.2s linear 0.2s, visibility 0.2s;
-  -moz-transition: opacity 0.2s linear 0.2s, visibility 0.2s;
   transition: opacity 0.2s linear 0.2s, visibility 0.2s;
   opacity:0;
   z-index:10000;
@@ -1839,8 +1758,6 @@
 
 .SubpopContainer.open {
   visibility:visible;
-  -webkit-transition: opacity 0s;
-  -moz-transition: opacity 0s;
   transition: opacity 0s;
   opacity:1;
 }
@@ -1873,11 +1790,6 @@
   border-radius: 16px;
   height: 266px;
   z-index: 10001;
-  -webkit-transition: -webkit-transform 0.2s;
-  -webkit-transform: scale(0,0);
-  -webkit-transform-origin: 50% 100%;
-  -moz-transition: -moz-transform 0.2s;
-  -moz-transform: scale(0,0);
   transition: transform 0.2s;
   transform: scale(0,0);
   transform-origin: 50% 100%;
@@ -1915,10 +1827,6 @@
 }
 
 .Subpop.open {
-  -webkit-transition: -webkit-transform 0.1s;
-  -webkit-transform: scale(1,1);
-  -moz-transition: -moz-transform 0.1s;
-  -moz-transform: scale(1,1);
   transition: transform 0.1s;
   transform: scale(1,1);
 }
@@ -2000,8 +1908,6 @@
 }
 .PopupPerp:hover .RenderPerp,
 .Powerup:hover .PowerupPerp {
-  -webkit-transform: scale(1.05);
-  -moz-transform: scale(1.05);
   transform: scale(1.05);
 }
 .Powerup.taken:hover .PowerupBackground .RenderSprite {
@@ -2033,8 +1939,6 @@
 .Powerup.provided.locked .PowerupPerp,
 .PopupPerp.provided.locked .RenderPerp {
   opacity:0.3;
-  -webkit-transform: scale(1);
-  -moz-transform: scale(1);
   transform: scale(1);
 }
 
@@ -2050,15 +1954,12 @@
 }
 
 .PowerupPerp {
-  -webkit-transform-origin:50% 50%;
   transform-origin:50% 50%;
   width:100px;
   height:100px;
 }
 
 .Powerup.updating .PowerupPerp {
-  -webkit-animation: AniPlugIn2 0.4s linear;
-  -moz-animation: AniPlugIn2 0.4s linear;
   animation: AniPlugIn2 0.4s linear;
 }
 .Powerup.updating.hide .PowerupSprite {
@@ -2067,8 +1968,6 @@
   display:none;
 }
 .Powerup.updating.hide .PowerupPerp {
-  -webkit-animation: AniPlugOut2 0.2s ease;
-  -moz-animation: AniPlugOut2 0.2s ease;
   animation: AniPlugOut2 0.2s ease;
   opacity:0;
 }
@@ -2360,10 +2259,6 @@
   left: 0px;
   width: 600px;
   z-index: 100;
-  -webkit-transform: rotate(1deg);
-  -webkit-animation: AniNew 0.3s linear infinite alternate;
-  -moz-transform: rotate(1deg);
-  -moz-animation: AniNew 0.3s linear infinite alternate;
   transform: rotate(1deg);
   animation: AniNew 0.3s linear infinite alternate;
 }
@@ -2385,10 +2280,6 @@
   left:-11px;
   width:100px;
   z-index:100;
-  -webkit-transform:rotate(-16deg);
-  -webkit-animation: AniNewRot 0.3s linear infinite alternate;
-  -moz-transform:rotate(-16deg);
-  -moz-animation: AniNewRot 0.3s linear infinite alternate;
   transform:rotate(-16deg);
   animation: AniNewRot 0.3s linear infinite alternate;
 }
@@ -2406,12 +2297,7 @@
 }
 .NotificationText {
   background: #009fd9;
-  background: -moz-linear-gradient(-45deg, #009fd9 0%, #00739e 100%);
-  background: -webkit-gradient(linear, left top, right bottom, color-stop(0%,#009fd9), color-stop(100%,#00739e));
-  background: -webkit-linear-gradient(-45deg, #009fd9 0%,#00739e 100%);
-  background: -o-linear-gradient(-45deg, #009fd9 0%,#00739e 100%);
   background: linear-gradient(135deg, #009fd9 0%,#00739e 100%);
-  filter: progid:DXImageTransform.Microsoft.gradient( startColorstr='#009fd9', endColorstr='#00739e',GradientType=1 );
   border-radius: 12px;
   padding: 4px 8px 8px 8px;
   font-family: SourceSansBlack;
@@ -2513,8 +2399,6 @@
 /* Tutorial / LevelUp dialog white card. */
 .PopupBody.TutorialBody {
   background: #FFF;
-  -webkit-animation: AniScaleOpacity 0.2s reverse;
-  -moz-animation: AniScaleOpacity 0.2s reverse;
   animation: AniScaleOpacity 0.2s reverse;
   padding: 0 12px 12px 12px;
   cursor: pointer;
@@ -2596,8 +2480,6 @@
   box-shadow:3px 3px 0px #009FD9, 3px 3px 8px rgba(0,0,0,0.5);
   text-align:center;
   /*text-shadow:2px 2px 1px white,-2px -2px 1px white,2px -2px 1px white,-2px 2px 1px white;*/
-  -webkit-transition: color 0.2s, background 0.2s, border 0.2s, box-shadow 0.2s;
-  -moz-transition: color 0.2s, background 0.2s, border 0.2s, box-shadow 0.2s;
   transition: color 0.2s, background 0.2s, border 0.2s, box-shadow 0.2s;
   text-shadow:0px 0px 0px white, 1px 1px 0px white, 2px 2px 0px white, 3px 3px 0px white;
 }
@@ -2605,8 +2487,6 @@
 .Button:hover,
 .ButtonInc:hover,
 .ButtonDec:hover {
-  -webkit-transform:scale(1.08,1.08);
-  -moz-transform:scale(1.08,1.08);
   transform:scale(1.08,1.08);
   background:#C6EFFF;
 }
@@ -2629,12 +2509,6 @@
 .Button.active {
   box-shadow:3px 3px 10px #009FD9, 0px 0px 16px #009FD9;
   background:#FFF;
-  -webkit-transition: none;
-  -webkit-transform:scale(1.08,1.08);
-  -webkit-animation: AniPulsate 0.3s linear infinite alternate;
-  -moz-transition: none;
-  -moz-transform:scale(1.08,1.08);
-  -moz-animation: AniPulsate 0.3s linear infinite alternate;
   transition: none;
   transform:scale(1.08,1.08);
   animation: AniPulsate 0.3s linear infinite alternate;
@@ -2688,8 +2562,6 @@
 }
 
 .Button.disabled:hover {
-  -webkit-transform:none;
-  -moz-transform:none;
   transform:none;
 }
 
@@ -2780,104 +2652,45 @@
   top: -2px;
 }
 
-@-webkit-keyframes AniRotate {
-  0% {
-    -webkit-transform:rotate(0deg) scale(1);
-  }
-  50% {
-    -webkit-transform: rotate(180deg) scale(0.6);
-  }
-  100% {
-    -webkit-transform: rotate(360deg) scale(1);
-  }
-}
-
 @keyframes AniRotate {
   0% {
-    -moz-transform:rotate(0deg) scale(1);
     transform:rotate(0deg) scale(1);
   }
   50% {
-    -moz-transform: rotate(180deg) scale(0.6);
     transform: rotate(180deg) scale(0.6);
   }
   100% {
-    -moz-transform: rotate(360deg) scale(1);
     transform: rotate(360deg) scale(1);
   }
 }
 
 
-@-webkit-keyframes AniScaleOpacity {
-  0% {
-    -webkit-transform: scale(1); opacity:1;
-  }
-  100% {
-    -webkit-transform: scale(2,0); opacity:0;
-  }
-}
-
 @keyframes AniScaleOpacity {
   0% {
-    -moz-transform: scale(1); opacity:1;
     transform: scale(1); opacity:1;
   }
   100% {
-    -moz-transform: scale(2,0); opacity:0;
     transform: scale(2,0); opacity:0;
   }
 }
 
 
-@-webkit-keyframes AniPulsate {
-  0% {
-    -webkit-transform:scale(1.08,1.08);
-  }
-  100% {
-    -webkit-transform:scale(1.02,1.02);
-  }
-}
-
 @keyframes AniPulsate {
   0% {
-    -moz-transform:scale(1.08,1.08);
     transform:scale(1.08,1.08);
   }
   100% {
-    -moz-transform:scale(1.02,1.02);
     transform:scale(1.02,1.02);
   }
 }
 
 
-@-webkit-keyframes AniNewRot {
-  0% {
-    -webkit-transform:scale(1.08,1.08) rotate(-16deg);
-  }
-  100% {
-    -webkit-transform:scale(1.02,1.02) rotate(-16deg);
-  }
-}
-
 @keyframes AniNewRot {
   0% {
-    -moz-transform:scale(1.08,1.08) rotate(-16deg);
     transform:scale(1.08,1.08) rotate(-16deg);
   }
   100% {
-    -moz-transform:scale(1.02,1.02) rotate(-16deg);
     transform:scale(1.02,1.02) rotate(-16deg);
-  }
-}
-
-@-webkit-keyframes AniErrorText {
-  0% {
-    color:#F00;
-    border-color:#F00;
-    box-shadow:0px 0px 14px #f00;
-  }
-  100% {
-    color:inherit;
   }
 }
 
@@ -2892,147 +2705,67 @@
   }
 }
 
-@-webkit-keyframes AniNew {
-  0% {
-    -webkit-transform:scale(1.06,1.06);
-  }
-  100% {
-    -webkit-transform:scale(1,1);
-  }
-}
-
 @keyframes AniNew {
   0% {
-    -moz-transform:scale(1.06,1.06);
     transform:scale(1.06,1.06);
   }
   100% {
-    -moz-transform:scale(1,1);
     transform:scale(1,1);
   }
 }
 
-
-@-webkit-keyframes AniJump {
-  0% {
-    -webkit-transform: translateY(0px);
-  }
-  2% {
-    -webkit-transform: translateY(-10px);
-  }
-  4% {
-    -webkit-transform: translateY(0px);
-  }
-  6% {
-    -webkit-transform: translateY(-7px);
-  }
-  8% {
-    -webkit-transform: translateY(0px);
-  }
-}
 
 @keyframes AniJump {
   0% {
-    -moz-transform: translateY(0px);
     transform: translateY(0px);
   }
   2% {
-    -moz-transform: translateY(-10px);
     transform: translateY(-10px);
   }
   4% {
-    -moz-transform: translateY(0px);
     transform: translateY(0px);
   }
   6% {
-    -moz-transform: translateY(-7px);
     transform: translateY(-7px);
   }
   8% {
-    -moz-transform: translateY(0px);
     transform: translateY(0px);
   }
 }
 
 
-@-webkit-keyframes AniPlugIn2 {
-  0% {
-    -webkit-transform:scale(0,0); opacity:0;
-  }
-  60% {
-    -webkit-transform:scale(1.2,1.2); opacity:1;
-  }
-  70% {
-    -webkit-transform:scale(1,1);
-  }
-  80% {
-    -webkit-transform:scale(1.1,1.1);
-  }
-  90% {
-    -webkit-transform:scale(1,1);
-  }
-  95% {
-    -webkit-transform:scale(1.05,1.05);
-  }
-  100% {
-    -webkit-transform:scale(1,1); opacity:1;
-  }
-}
-
 @keyframes AniPlugIn2 {
   0% {
-    -moz-transform:scale(0,0); opacity:0;
     transform:scale(0,0); opacity:0;
   }
   60% {
-    -moz-transform:scale(1.2,1.2); opacity:1;
     transform:scale(1.2,1.2); opacity:1;
   }
   70% {
-    -moz-transform:scale(1,1);
     transform:scale(1,1);
   }
   80% {
-    -moz-transform:scale(1.1,1.1);
     transform:scale(1.1,1.1);
   }
   90% {
-    -moz-transform:scale(1,1);
     transform:scale(1,1);
   }
   95% {
-    -moz-transform:scale(1.05,1.05);
     transform:scale(1.05,1.05);
   }
   100% {
-    -moz-transform:scale(1,1); opacity:1;
     transform:scale(1,1); opacity:1;
-  }
-}
-
-@-webkit-keyframes AniPlugOut2 {
-  0% {
-    -webkit-transform: scale(1,1); opacity:1;
-  }
-  15% {
-    -webkit-transform: scale(1.2,1.2); opacity:1;
-  }
-  100% {
-    -webkit-transform: scale(0,0); opactiy:0;
   }
 }
 
 @keyframes AniPlugOut2 {
   0% {
-    -moz-transform: scale(1,1); opacity:1;
     transform: scale(1,1); opacity:1;
   }
   15% {
-    -moz-transform: scale(1.2,1.2); opacity:1;
     transform: scale(1.2,1.2); opacity:1;
   }
   100% {
-    -moz-transform: scale(0,0); opactiy:0;
     transform: scale(0,0); opactiy:0;
   }
 }

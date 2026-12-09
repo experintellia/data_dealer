@@ -31,7 +31,7 @@ import { debounce, span, sprintf, toKSNum } from '../dd-helpers.js';
 import i18n from '../i18n.js';
 import type { SpriteHelperConfig } from '../render/renderSpriteHelper.js';
 import setup from '../setup.js';
-import { getTypeSettings } from '../type_settings.js';
+import { getTypeSettingsEntry } from '../type_settings.js';
 import webxdcIdentity from '../webxdc-identity.js';
 import { Database } from './Database.js';
 import {
@@ -597,12 +597,9 @@ export class GameRoot extends GameNode {
     // typeSettings entry's type_data is merged into the inbound data
     // (inbound wins on conflict).
     if (data.game_type && data.type_data) {
-      const ts = getTypeSettings() as Record<string, TypeEntry>;
-      if (Object.prototype.hasOwnProperty.call(ts, data.game_type)) {
-        const baseTd = ts[data.game_type]?.type_data;
-        if (baseTd) {
-          data.type_data = mergeData(baseTd, data.type_data) as Record<string, unknown>;
-        }
+      const baseTd = getTypeSettingsEntry(data.game_type)?.type_data;
+      if (baseTd) {
+        data.type_data = mergeData(baseTd, data.type_data) as Record<string, unknown>;
       }
     }
     this.typeRegistry[gestalt] = data;
@@ -620,9 +617,9 @@ export class GameRoot extends GameNode {
       | undefined;
     if (!parentType) return undefined;
     if (data.game_type && data.type_data) {
-      const ts = getTypeSettings() as Record<string, TypeEntry>;
-      if (Object.prototype.hasOwnProperty.call(ts, data.game_type)) {
-        const baseTd = ts[data.game_type]?.type_data;
+      const entry = getTypeSettingsEntry(data.game_type);
+      if (entry) {
+        const baseTd = entry.type_data;
         if (baseTd) {
           data.type_data = mergeData(baseTd, data.type_data) as Record<string, unknown>;
         }
