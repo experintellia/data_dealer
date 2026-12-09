@@ -153,19 +153,25 @@ export function materialize(state: LocalState, now: number): MaterializeResult {
     var apUpdate = typeof gv.ap_update === 'number' ? gv.ap_update : now;
     var elapsed = Math.max(0, now - apUpdate);
     var ticks = Math.floor(elapsed / gv.ap_inc_interval);
+    var apSnapshot = Math.min(gv.ap_max, gv.ap_snapshot + ticks * gv.ap_inc_value);
     newGv = Object.assign({}, gv, {
-      ap_snapshot: Math.min(gv.ap_max, gv.ap_snapshot + ticks * gv.ap_inc_value),
-      // Advance ap_update only to the last full-tick boundary so the
-      // fractional remainder is preserved across stepwise materializations.
-      ap_update: apUpdate + ticks * gv.ap_inc_interval,
+      ap_snapshot: apSnapshot,
+      // Below max, advance ap_update only to the last full-tick boundary so
+      // the fractional remainder is preserved across stepwise
+      // materializations.  At max the clock is paused: park it at `now`, so
+      // the first spend below max waits a whole interval for the next point
+      // (deliberately unlike dd_app's calculateAP, which kept it running).
+      ap_update:
+        apSnapshot >= gv.ap_max ? Math.max(apUpdate, now) : apUpdate + ticks * gv.ap_inc_interval,
     });
   }
 
   // ── notifyLevelupItems / notifyBuyperpItems (docs/async-map.md §2–3) ────
   // Both tasks are purely cosmetic (2 s delay so animation completes) with no
-  // DB write and no persistent duration.  In the port they run synchronously
-  // inside the RPC handler at the moment the level-up or buyPerp is
-  // processed.  No materialization rule is needed here.
+  // DB write and no persistent duration.  In the port the RPC handler that
+  // processes the level-up or buyPerp computes the payload and emits it 2 s
+  // later via setTimeout (LocalEngine _emitNewItems).  No materialization
+  // rule is needed here.
 
   // ── logAction (docs/async-map.md §4) ────────────────────────────────────
   // Analytics-only sink; no gameplay state; drop on port (v1).

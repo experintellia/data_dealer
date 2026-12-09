@@ -14,8 +14,15 @@ type TestRequire = {
 };
 
 // Test-only shim: the playwright specs reach into engine internals
-// through the legacy `require([...], cb)` shape.
-if (typeof window !== 'undefined') {
+// through the legacy `require([...], cb)` shape.  Like devtools.ts, it is
+// only installed when the page URL carries ?devtools=1 (every e2e spec
+// navigates to '/?devtools=1'), so production builds expose no
+// `window.require`.
+if (
+  typeof window !== 'undefined' &&
+  typeof window.location !== 'undefined' &&
+  new URLSearchParams(window.location.search).get('devtools') === '1'
+) {
   const testModules: Record<string, unknown> = { boot: bootMod, LocalEngine, app: appModule };
   const lookup = (name: string): unknown => {
     if (!Object.prototype.hasOwnProperty.call(testModules, name)) {

@@ -29,7 +29,7 @@ export function ProfileSetPopup({ vm, onClose, popup }: ProfileSetPopupProps) {
         description={vm.description}
       />
       <div class="PopupContent">
-        <TokenTab tokens={vm.tokens} summaryProfiles={vm.summaryProfiles} />
+        <TokenTab popup={popup} tokens={vm.tokens} summaryProfiles={vm.summaryProfiles} />
       </div>
       {/* The button bar renders as a direct child of `.PopupBody`, outside
           the scrolling, rounded `.PopupContent`, so it straddles the

@@ -27,6 +27,7 @@ export function ContactPopup({ vm, onClose, popup }: ContactPopupProps) {
       />
       <div class="PopupContent">
         <TokenTab
+          popup={popup}
           tokens={vm.tokens}
           summaryProfiles={vm.summaryProfiles}
           summaryRisk={vm.summaryRisk}

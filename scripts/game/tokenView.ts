@@ -36,6 +36,8 @@ export interface TokenContext {
 export interface TokenVM {
   gestalt: string;
   locked: boolean;
+  /** Shows the "New!" ribbon; opening the tile marks the data point seen. */
+  isNew: boolean;
   /** Absolute-positioned `.PopupTokenPerp` inline style. */
   perpStyle: string;
   /** Stacked sprite HTML, baked as the direct innerHTML of
@@ -114,10 +116,8 @@ function buildSubpop(token: TokenEntry, ctx: TokenContext): TokenVM['subpop'] {
 export function buildToken(token: TokenEntry, ctx: TokenContext): TokenVM {
   const data = token.data ?? {};
   const { bgCfg, perpStyle } = perpBg(data);
-  let spriteHtml =
-    token.new === true && token.locked !== true
-      ? `<div class="new">${i18n.gettext('New!')}</div>`
-      : '';
+  const isNew = token.new === true && token.locked !== true;
+  let spriteHtml = isNew ? `<div class="new">${i18n.gettext('New!')}</div>` : '';
   spriteHtml += renderSpriteHtml(bgCfg);
   spriteHtml += renderSpriteHtml(data.perp_sprite as SpriteHelperConfig | undefined);
   if (token.database_amount && !token.locked && token.diffAmount === undefined) {
@@ -135,6 +135,7 @@ export function buildToken(token: TokenEntry, ctx: TokenContext): TokenVM {
   return {
     gestalt: token.gestalt,
     locked: token.locked === true,
+    isNew,
     perpStyle,
     spriteHtml,
     labelHtml: crlf2html(data.label),
@@ -156,6 +157,7 @@ export function buildConsumedToken(token: TokenEntry, ctx: TokenContext): TokenV
   return {
     gestalt: token.gestalt,
     locked: token.locked === true,
+    isNew: false,
     perpStyle,
     spriteHtml,
     labelHtml: crlf2html(data.label),

@@ -1,4 +1,3 @@
-// @ts-nocheck — strict-TS quarantine; remove when this file is migrated to TS (issue #147)
 /**
  * Tests for collectPerp + integrateCollected handlers (issue #17).
  *
@@ -3275,5 +3274,71 @@ describe('collectPerp — replay from zero leaves no orphan nodes_charging', () 
     const orphanCollect = (mat.state.nodes_collect || []).filter((c) => c.path === C007);
     expect(orphanCharging).toHaveLength(0);
     expect(orphanCollect).toHaveLength(0);
+  });
+});
+
+// ── integrateCollected — profiles capped at profiles_max ────────────────────
+//
+// profiles_max is the population of the player's cities.  The engine used to
+// let profiles_value grow without limit while the status bar clamped it for
+// display, so the leaderboard, integrate_profiles goals and the share merge
+// all used a bigger number than the player saw.  Like dd_app's
+// Database.merge (new_number = min(maximum, number + increment)), only the
+// profiles that fit count; the share merge uses that capped increment.
+
+describe('integrateCollected — profiles capped at profiles_max', () => {
+  const TOKEN_PATH = 'Database.token_a';
+  const COLLECT_ID = 'cap-collect-001';
+
+  beforeEach(() => setOverride(FIXED_NOW));
+  afterEach(() => clearOverride());
+
+  function setup(gv, psProfiles, psShare) {
+    const tokenNode = mkNode('TokenPerp', TOKEN_PATH, { amount: 10 });
+    tokenNode.gestalt = 'token_a';
+    setState(
+      mkState({
+        game_values: mkGv(gv),
+        nodes: [tokenNode],
+        db_queue: [
+          {
+            origin: 'Imperium.contact001',
+            collect_id: COLLECT_ID,
+            profile_set: {
+              profiles_value: psProfiles,
+              tokens_map: { token_a: { amount: psShare } },
+            },
+            collect_dt: FIXED_NOW,
+          },
+        ],
+      })
+    );
+  }
+
+  it('stops profiles_value at profiles_max', async () => {
+    setup({ profiles_value: 80, profiles_max: 100 }, 50, 10);
+    const { result } = await integrateCollected(COLLECT_ID);
+    expect(result.game_values.profiles_value).toBe(100);
+    expect(result.result.increment).toBe(20);
+  });
+
+  it('merges shares with the capped increment', async () => {
+    // M = 80, capped N = 20: (10·80 + 60·20) / 100 = 20.
+    setup({ profiles_value: 80, profiles_max: 100 }, 50, 60);
+    const { result } = await integrateCollected(COLLECT_ID);
+    expect(result.result.nodes[0].instance_data.amount).toBeCloseTo(20, 6);
+  });
+
+  it('adds nothing once the database is full', async () => {
+    setup({ profiles_value: 100, profiles_max: 100 }, 50, 60);
+    const { result } = await integrateCollected(COLLECT_ID);
+    expect(result.game_values.profiles_value).toBe(100);
+    expect(result.result.increment).toBe(0);
+  });
+
+  it('brings an over-cap save back down to profiles_max', async () => {
+    setup({ profiles_value: 150, profiles_max: 100 }, 50, 60);
+    const { result } = await integrateCollected(COLLECT_ID);
+    expect(result.game_values.profiles_value).toBe(100);
   });
 });

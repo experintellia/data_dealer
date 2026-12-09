@@ -702,6 +702,7 @@ export function ProjectPopup({ vm: initialVm, bridge, onClose, popup }: ProjectP
       </div>
       <div class="PopupContent">
         <TokenTab
+          popup={popup}
           tokens={vm.tokens}
           summaryProfiles={vm.summaryProfiles}
           summaryRisk={vm.summaryRisk}

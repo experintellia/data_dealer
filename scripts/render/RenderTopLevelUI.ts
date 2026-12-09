@@ -6,8 +6,6 @@
 //     bar.  Owns the silent-vs-FX update split (silent = `render()`
 //     once, no Tween queue churn) and the AP-tooltip "More Energy
 //     in N" loop.
-//   - `RenderStatusItem` — the stripe-sprite child each Statusbar
-//     icon mounts itself on top of (extends Sprite).
 //   - `RenderDBQueue` — the bottom-of-stage profile-set queue with
 //     its merge animation choreography (`FXMerge`) and bling-queue
 //     callbacks.
@@ -17,8 +15,8 @@
 //     buy-slots num control / tutorial advance).
 //   - `RenderMissionPerp` — mission-card render with state-driven
 //     `active` / `complete` / hidden styling.
-//   - `RenderTopscorePerp` — leaderboard cell with rank + list
-//     render hooks.
+//   - `RenderTopscorePerp` — leaderboard cell; mounts the Preact
+//     `TopscoreCard`.
 //
 // Plus the small template helper:
 //
@@ -39,12 +37,13 @@
 import { h, render as preactRender } from 'preact';
 import appModule from '../app.js';
 import { MissionCard } from '../components/MissionCard.js';
+import { TopscoreCard, type TopscoreData } from '../components/TopscoreCard.js';
 import { span, sprintf, toKSNum, toTime } from '../dd-helpers.js';
 import { buildMissionCardProps } from '../game/missionView.js';
 import i18n from '../i18n.js';
 import setup from '../setup.js';
 import { type NodeConfig, RenderNode } from './RenderNode.js';
-import { RenderSprite, type SpriteConfig, type SpriteFrameMap } from './RenderSprite.js';
+import type { SpriteFrameMap } from './RenderSprite.js';
 import { type JQueryRenderElem, type JQueryRenderEvent, getRenderJQuery } from './_jqueryShim.js';
 import { renderSpriteHtml } from './renderSpriteHelper.js';
 
@@ -300,35 +299,29 @@ export class RenderStatusbar extends RenderNode {
     );
   }
 
+  /** Run `func` now and then every `time` ms until stopLoop(). */
   startLoop(func: () => void, time = 1000): void {
-    if (this.loop) {
-      window.clearTimeout(this.loop);
-    }
-    if (func) func();
-    this.loop = window.setTimeout(() => {
-      this.startLoop(func, time);
-    }, time);
+    this.stopLoop();
+    func();
+    this.loop = window.setInterval(func, time);
   }
 
   stopLoop(): void {
     if (this.loop) {
-      window.clearTimeout(this.loop);
+      window.clearInterval(this.loop);
     }
   }
 
+  /** Same as startLoop, on a second, independent timer. */
   startAutoLoop(func: () => void, time = 1000): void {
-    if (this.autoLoop) {
-      window.clearTimeout(this.autoLoop);
-    }
-    if (func) func();
-    this.autoLoop = window.setTimeout(() => {
-      this.startAutoLoop(func, time);
-    }, time);
+    this.stopAutoLoop();
+    func();
+    this.autoLoop = window.setInterval(func, time);
   }
 
   stopAutoLoop(): void {
     if (this.autoLoop) {
-      window.clearTimeout(this.autoLoop);
+      window.clearInterval(this.autoLoop);
       delete this.autoLoop;
     }
   }
@@ -387,12 +380,17 @@ export class RenderStatusbar extends RenderNode {
       if (groot.ap_value >= groot.xp_level.ap_max) {
         return;
       }
-      const jtext = $(this).find('.StatusRemain');
-      jtext.show();
       const APT = groot.APTicker;
-      node.startLoop(() => {
+      const showRemain = (): void => {
+        // Look up .StatusRemain each fire, as refreshAPRemainIfEmpty does:
+        // render() replaces the status bar DOM, so an element captured at
+        // hover time goes stale on the next status update.
+        const jtext = node.jdomelem.find('.StatusItem.AP .StatusRemain');
+        jtext.show();
         jtext.html(RenderStatusbar.textMoreIn() + span(toTime(APT?.getRemainingTime?.() ?? 0)));
-      }, 1000);
+      };
+      showRemain();
+      node.startLoop(showRemain, 1000);
     });
 
     jq.on('mouseleave', '.StatusItem.AP', function (this: HTMLElement, e: UIEventLike) {
@@ -403,28 +401,6 @@ export class RenderStatusbar extends RenderNode {
       const jtext = $(this).find('.StatusRemain');
       jtext.hide();
     });
-  }
-}
-
-// ── StatusItem ──────────────────────────────────────────────────────────────
-
-const STATUS_ITEM_DEFAULT_FRAMEMAP: SpriteFrameMap = {
-  normal: { x: 36, y: 580, width: 128, height: 25, pivotx: 0, pivoty: 0 },
-};
-
-export type StatusItemConfig = SpriteConfig;
-
-export class RenderStatusItem extends RenderSprite {
-  constructor(config: StatusItemConfig = {}) {
-    const $ = getRenderJQuery('RenderTopLevelUI');
-    const jdomelem = $("<div class='StatusItem'></div>");
-    super({
-      ...config,
-      frameSrc: config.frameSrc ?? 'MainSprites.png',
-      frameMap: config.frameMap ?? STATUS_ITEM_DEFAULT_FRAMEMAP,
-      frame: 'normal',
-      jdomelem: jdomelem,
-    } as SpriteConfig);
   }
 }
 
@@ -586,16 +562,6 @@ export class RenderDBQueue extends RenderNode {
   }
 }
 
-// ── Popup ───────────────────────────────────────────────────────────────────
-
-interface PopupContainerLike {
-  renderNode: RenderNode & {
-    popupContainerDomelem?: JQueryRenderElem;
-  };
-  lock?(): void;
-  unlock?(): void;
-}
-
 // ── MissionPerp ─────────────────────────────────────────────────────────────
 
 export type MissionPerpConfig = NodeConfig & {
@@ -730,12 +696,12 @@ export type TopscorePerpConfig = NodeConfig & {
 
 // Topscore-specific gameNode shape: the `Topscore` GameNode subclass
 // owns a `scoretype` field (Topscore.ts).  Shadow-declared on the
-// render-side `gameNode` field so the rank/list templates can read
-// it without the residual `as unknown as` cast.  Mirrors the
+// render-side `gameNode` field so render() can read it without the
+// residual `as unknown as` cast.  Mirrors the
 // (unexported) `GameNodeLike` in RenderNode.ts plus `scoretype`.
 interface TopscoreGameNodeLike {
   trigger(ev: string, params?: unknown[]): void;
-  parentNode?: { renderNode: RenderNode; data?: Record<string, unknown> };
+  parentNode?: { renderNode: RenderNode };
   states?: Record<string, boolean>;
   data?: Record<string, unknown>;
   scoretype?: string;
@@ -745,15 +711,10 @@ export class RenderTopscorePerp extends RenderNode {
   declare frameSrc: string | undefined;
   declare frameMap: SpriteFrameMap | undefined;
   declare frame: string;
-  declare template: string;
   // Shadow the inherited `gameNode: GameNodeLike | undefined` with a
-  // Topscore-specific shape so renderRank/renderList can read
-  // `scoretype` without a cast.
+  // Topscore-specific shape so render() can read `scoretype` without a
+  // cast.
   declare gameNode: TopscoreGameNodeLike | undefined;
-
-  static {
-    RenderTopscorePerp.prototype.template = 'topscore.html';
-  }
 
   constructor(config: TopscorePerpConfig = {}) {
     const $ = getRenderJQuery('RenderTopLevelUI');
@@ -793,11 +754,22 @@ export class RenderTopscorePerp extends RenderNode {
   }
 
   render(): void {
-    const jq = this.jdomelem;
-    jq.empty();
-    const html = getApp().renderView(this.template, this);
-    jq.append(html);
+    // Preact owns the `.TopscorePerp` node's children, as in
+    // RenderMissionPerp — no `jq.empty()`; unmounted in `remove()`.
+    const el = this.jdomelem[0];
+    if (el) {
+      const data = (this.gameNode?.data ?? {}) as TopscoreData;
+      preactRender(h(TopscoreCard, { type: this.gameNode?.scoretype || 'cash', data }), el);
+    }
     this.draw();
+  }
+
+  override remove(): void {
+    const el = this.jdomelem?.[0];
+    if (el) {
+      preactRender(null, el);
+    }
+    super.remove();
   }
 
   override draw(): void {
@@ -826,32 +798,6 @@ export class RenderTopscorePerp extends RenderNode {
     this.on('states_active', (e) => {
       e.stopPropagation();
     });
-  }
-
-  renderRank(): void {
-    const jq = this.jdomelem;
-    const rank = jq.find('.TopscoreRank');
-    rank.empty();
-    const gnode = this.gameNode;
-    const html = getApp().renderView('topscore_rank.html', {
-      data: gnode?.data,
-      parentdata: gnode?.parentNode?.data,
-      type: gnode?.scoretype,
-    });
-    rank.append(html);
-  }
-
-  renderList(): void {
-    const jq = this.jdomelem;
-    const list = jq.find('.TopscoreList');
-    list.empty();
-    const gnode = this.gameNode;
-    const html = getApp().renderView('topscore_list.html', {
-      data: gnode?.data,
-      parentdata: gnode?.parentNode?.data,
-      type: gnode?.scoretype,
-    });
-    list.append(html);
   }
 }
 

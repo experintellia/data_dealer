@@ -50,6 +50,19 @@ export function fireAction(
   popup.trigger(`button_click.${buttonId}`, args);
 }
 
+/** Opening a tile with the "New!" ribbon marks that data point seen
+ *  (GameNode's `popup_token_seen` listener → engine `markTokenSeen`), so
+ *  the ribbon is gone the next time the popup opens. */
+export function markTokenSeenOnOpen(
+  popup: PreactDialogHandle,
+  tokens: TokenVM[],
+  gestalt: string
+): void {
+  if (tokens.find((t) => t.gestalt === gestalt)?.isNew) {
+    popup.trigger('popup_token_seen', [gestalt]);
+  }
+}
+
 export function TokenTile({
   token,
   onOpen,
@@ -143,6 +156,7 @@ export function TokenGrid({
  *  `TokenSubpopDialog` instead.  `tabClass` gets ` hasPopup` appended
  *  while a subpop is open. */
 export function TokenTab({
+  popup,
   tokens,
   summaryProfiles,
   summaryRisk,
@@ -150,6 +164,7 @@ export function TokenTab({
   tabClass = 'PopupTab',
   dataTab,
 }: {
+  popup: PreactDialogHandle;
   tokens: TokenVM[];
   summaryProfiles: string;
   /** Unset → no Risk chip (ProfileSet). */
@@ -160,6 +175,7 @@ export function TokenTab({
 }) {
   const [openToken, setOpenToken] = useState<string | null>(null);
   const handleOpenToken = (gestalt: string): void => {
+    markTokenSeenOnOpen(popup, tokens, gestalt);
     if (isMobileWidth()) {
       const token = tokens.find((t) => t.gestalt === gestalt);
       if (token) openSubpopDialog(TokenSubpopDialog, { token });

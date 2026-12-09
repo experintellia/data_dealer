@@ -15,8 +15,6 @@ export interface Setup {
   imagePathPrefix: string;
   /** The DOM container the game is rendered into. */
   renderContainer: string;
-  /** Set to true to enable 3D parallax scrolling of the game board. */
-  viewMapPerspective: boolean;
   /** The amount of pixels the game board can be dragged further than its actual size. */
   viewMapStopZone: number;
   /** Stamped at runtime by i18n.setLocale (e.g. 'de_AT', 'en_US'). */
@@ -36,7 +34,6 @@ const defaults: Setup = {
   // would 404 there.  Resolved against index.html's directory either way.
   imagePathPrefix: 'img/',
   renderContainer: '#GameContainer',
-  viewMapPerspective: false,
   viewMapStopZone: 0,
 };
 
