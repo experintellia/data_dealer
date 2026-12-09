@@ -73,9 +73,10 @@ test('touch-drag still pans the ViewMap', async ({ page }) => {
       return { x: r?.left ?? 0, y: r?.top ?? 0 };
     });
   // Empty map background (clear of the centred Database perp, whose own
-  // touch handler would start a perp drag instead).
-  expect(await page.evaluate(() => document.elementFromPoint(330, 650)?.className)).toBe(
-    'ViewMapContainer'
+  // touch handler would start a perp drag instead).  The background is the
+  // container itself or its map image, depending on the browser's hit test.
+  expect(['ViewMapContainer', 'ViewMapContainerImg']).toContain(
+    await page.evaluate(() => document.elementFromPoint(330, 650)?.className)
   );
   const before = await mapPos();
 
