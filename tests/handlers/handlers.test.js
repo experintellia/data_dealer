@@ -1192,35 +1192,25 @@ describe('buyPerp — happy path (contact gestalt)', () => {
     expect(s.nodes.find((n) => n.full_path === 'Imperium.contact001')).toBeTruthy();
   });
 
-  it('returns profile_set for contact* gestalt', async () => {
+  // dd_app views.py buyPerp queues a profile_set for CityPerp buys only.
+  it('returns no profile_set for contact* gestalt', async () => {
     const { result } = await buyPerp('Imperium', 'contact001');
-    expect(result.profile_set).toBeDefined();
-    expect(result.profile_set).toHaveProperty('profile_set');
-    expect(result.profile_set).toHaveProperty('origin', 'Imperium.contact001');
-    expect(result.profile_set).toHaveProperty('collect_id');
+    expect(result.profile_set).toBeUndefined();
   });
 
-  it('pushes a db_queue entry for contact* gestalt', async () => {
+  it('pushes no db_queue entry for contact* gestalt', async () => {
     await buyPerp('Imperium', 'contact001');
-    const s = getState();
-    expect(s.db_queue).toHaveLength(1);
-    expect(s.db_queue[0].origin).toBe('Imperium.contact001');
+    expect(getState().db_queue).toHaveLength(0);
   });
 
-  it('leaves locked data points (amount 0) out of the first batch, like dd_app', async () => {
-    // project001's ruleset tokens include seven with amount 0 that only an
-    // upgrade unlocks (token011, token012, token064, token065, token129,
-    // token130, token132). dd_app chargecollect.getTokensMap keeps amount > 0.
+  // project001 has locked data points (amount 0) that #390 kept out of its
+  // first batch; since only city buys queue a batch (#379), a project buy
+  // queues none at all.
+  it('queues no first batch for a project buy either', async () => {
     const { result } = await buyPerp('Imperium', 'project001');
     expect(result.error).toBeUndefined();
-    const tokensMap = result.profile_set.profile_set.tokens_map;
-    expect(Object.keys(tokensMap).length).toBeGreaterThan(0);
-    for (const [gestalt, t] of Object.entries(tokensMap)) {
-      expect(t.amount, gestalt).toBeGreaterThan(0);
-    }
-    expect(tokensMap).not.toHaveProperty('token011');
-    const queued = getState().db_queue.find((e) => e.origin === 'Imperium.project001');
-    expect(queued.profile_set.tokens_map).toEqual(tokensMap);
+    expect(result.profile_set).toBeUndefined();
+    expect(getState().db_queue.find((e) => e.origin === 'Imperium.project001')).toBeUndefined();
   });
 
   it('game_id is stable and unique across two buys', async () => {
@@ -1369,16 +1359,16 @@ describe('buySlots — happy path', () => {
   });
 
   it('deducts the correct cost from cash_value', async () => {
-    // cost = slot_cost + slot_cost_modifier * currentSlots = 10 + 1*3 = 13
+    // cost = slot_cost * num = 10 (dd_app ignores slot_cost_modifier)
     const before = getState().game_values.cash_value;
     const { result } = await buySlots(PROJECT_NODE.full_path, 'ad', 1);
-    expect(result.game_values.cash_value).toBe(before - 13);
+    expect(result.game_values.cash_value).toBe(before - 10);
   });
 
   it('increments cash_spent by the slot cost', async () => {
     const before = getState().game_values.cash_spent;
     const { result } = await buySlots(PROJECT_NODE.full_path, 'ad', 1);
-    expect(result.game_values.cash_spent).toBe(before + 13);
+    expect(result.game_values.cash_spent).toBe(before + 10);
   });
 
   it('awards no xp_value (dd_app views.py buySlots: xp_increment = 0)', async () => {
@@ -2378,11 +2368,10 @@ describe('buyPowerup — error: exactly one coin short of powerup price', () => 
 });
 
 describe('buySlots — error: exactly one coin short of slot cost', () => {
-  // First ad slot cost = slot_cost(10) + slot_cost_modifier(1) × current_slots(3) = 13.
-  // cash=12 is one coin short.
+  // First ad slot cost = slot_cost(10).  cash=9 is one coin short.
   it('returns error:3 when cash_value is slot cost − 1', async () => {
     const oneCoinShort = mkProjectState({
-      game_values: Object.assign({}, freshState('test@local').game_values, { cash_value: 12 }),
+      game_values: Object.assign({}, freshState('test@local').game_values, { cash_value: 9 }),
     });
     setState(oneCoinShort);
     const { result } = await buySlots(PROJECT_NODE.full_path, 'ad', 1);
@@ -2391,7 +2380,7 @@ describe('buySlots — error: exactly one coin short of slot cost', () => {
 
   it('does not mutate state on partial-funds failure', async () => {
     const oneCoinShort = mkProjectState({
-      game_values: Object.assign({}, freshState('test@local').game_values, { cash_value: 12 }),
+      game_values: Object.assign({}, freshState('test@local').game_values, { cash_value: 9 }),
     });
     setState(oneCoinShort);
     const before = getState().game_values.cash_value;
