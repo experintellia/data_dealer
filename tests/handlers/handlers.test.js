@@ -1203,20 +1203,14 @@ describe('buyPerp — happy path (contact gestalt)', () => {
     expect(getState().db_queue).toHaveLength(0);
   });
 
-  it('leaves locked data points (amount 0) out of the first batch, like dd_app', async () => {
-    // project001's ruleset tokens include seven with amount 0 that only an
-    // upgrade unlocks (token011, token012, token064, token065, token129,
-    // token130, token132). dd_app chargecollect.getTokensMap keeps amount > 0.
+  // project001 has locked data points (amount 0) that #390 kept out of its
+  // first batch; since only city buys queue a batch (#379), a project buy
+  // queues none at all.
+  it('queues no first batch for a project buy either', async () => {
     const { result } = await buyPerp('Imperium', 'project001');
     expect(result.error).toBeUndefined();
-    const tokensMap = result.profile_set.profile_set.tokens_map;
-    expect(Object.keys(tokensMap).length).toBeGreaterThan(0);
-    for (const [gestalt, t] of Object.entries(tokensMap)) {
-      expect(t.amount, gestalt).toBeGreaterThan(0);
-    }
-    expect(tokensMap).not.toHaveProperty('token011');
-    const queued = getState().db_queue.find((e) => e.origin === 'Imperium.project001');
-    expect(queued.profile_set.tokens_map).toEqual(tokensMap);
+    expect(result.profile_set).toBeUndefined();
+    expect(getState().db_queue.find((e) => e.origin === 'Imperium.project001')).toBeUndefined();
   });
 
   it('game_id is stable and unique across two buys', async () => {
