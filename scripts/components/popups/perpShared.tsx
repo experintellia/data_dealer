@@ -20,11 +20,16 @@ function getDialogContainer(): HTMLElement {
   return document.querySelector<HTMLElement>(setup.renderContainer) ?? document.body;
 }
 
-/** Desktop breakpoint used by the dialog-fit media query. */
-const MOBILE_BP = 768;
+/** The dialog-fit media query in css/Render.css ("Popup dialogs on narrow
+ *  or short viewports"); keep the two in step.  Short counts as well as
+ *  narrow: a phone held sideways is wider than 768 px but gets the phone
+ *  dialog layout, so it needs the phone subpop behaviour too. */
+const PHONE_DIALOG_QUERY = '(max-width: 768px), (max-height: 640px)';
 
+/** True when dialogs use the phone layout, where a detail card opens as its
+ *  own dialog instead of inline over the (then far too small) content area. */
 export function isMobileWidth(): boolean {
-  return window.innerWidth <= MOBILE_BP;
+  return window.matchMedia(PHONE_DIALOG_QUERY).matches;
 }
 
 /** Fire the legacy `.Button` seam: park the clicked element +
