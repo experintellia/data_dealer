@@ -72,7 +72,9 @@ jobs:
         run: pnpm install
 
       - name: Run tests with coverage
-        run: pnpm test:coverage
+        # tests/build/build.test.js checks the .xdc files, so it runs in the
+        # build job, against that job's build.
+        run: pnpm test:coverage --exclude tests/build/build.test.js
 
       - name: Upload coverage artifact
         if: always()
@@ -115,6 +117,13 @@ jobs:
           BUILD_RELEASE: ${{ startsWith(github.ref, 'refs/tags/v') && '1' || '' }}
         run: pnpm build:all
 
+      - name: Check the bundles (tests/build/build.test.js)
+        env:
+          BUILD_RELEASE: ${{ startsWith(github.ref, 'refs/tags/v') && '1' || '' }}
+          # Check the bundles built above instead of building them again.
+          BUILD_TEST_REUSE: '1'
+        run: pnpm exec vitest run tests/build/build.test.js
+
       - name: Get .xdc bundle info
         if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
         id: xdc_info
@@ -144,7 +153,7 @@ jobs:
         run: |
           JS_BYTES="${{ steps.xdc_info.outputs.js_bytes }}"
           # 1,900,000 bytes (~1.9 MB) — generous ceiling above the expected
-          # ~1.3–1.4 MB after vendor bundling (#192).  Adjust when a new
+          # ~1.14 MB (vendor banner without EaselJS/SoundJS).  Adjust when a new
           # baseline is established.  A relative (+10 %) gate requires
           # downloading the base-branch artifact and is left for future work.
           LIMIT=1900000
@@ -173,7 +182,9 @@ jobs:
           retention-days: 30
 
       - name: Post sticky PR comment with artifact links
-        if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+        # Same-repo PRs only: fork PRs get a read-only token, so the comment
+        # would 403 and fail an otherwise green build.
+        if: github.event.pull_request.head.repo.full_name == github.repository
         uses: marocchino/sticky-pull-request-comment@v2
         with:
           header: xdc-artifact
@@ -195,6 +206,15 @@ jobs:
   playwright:
     name: Playwright e2e tests
     runs-on: ubuntu-latest
+    # The official image pins the Chromium build and the fonts, so the
+    # screenshot baselines (rendered in the same image, see
+    # update-screenshots.yml) match here.  Keep the tag equal to the
+    # @playwright/test version in pnpm-lock.yaml; tests/toolchain.test.js
+    # checks that.
+    container:
+      image: mcr.microsoft.com/playwright:v1.56.1-noble
+      # --ipc=host: Chromium needs more shared memory than Docker's 64 MB default.
+      options: --user 1001 --ipc=host
     permissions:
       pull-requests: write
 
@@ -213,14 +233,14 @@ jobs:
       - name: Install dependencies
         run: pnpm install
 
-      # Ensure the Chromium binary (and its system deps) is present.
-      # In this CI environment PLAYWRIGHT_BROWSERS_PATH points to a pre-populated
-      # directory, so this is normally a no-op; on a clean runner it downloads
-      # the required revision.
-      - name: Install Playwright browsers
-        run: pnpm exec playwright install --with-deps chromium
+      - name: Build the HQ .xdc
+        run: pnpm build
 
+      # Against the unpacked .xdc (tools/serve-xdc.mjs), not the dev server,
+      # so the suite tests what ships.
       - name: Run Playwright e2e tests
+        env:
+          E2E_XDC: data-dealer-hq.xdc
         run: pnpm test:e2e
 
       - name: Upload Playwright traces and screenshots on failure
@@ -235,7 +255,8 @@ jobs:
           retention-days: 14
 
       - name: Post sticky PR comment with Playwright artifact link
-        if: failure() && github.event_name == 'pull_request'
+        # Same-repo PRs only (fork PRs get a read-only token).
+        if: failure() && github.event.pull_request.head.repo.full_name == github.repository
         uses: marocchino/sticky-pull-request-comment@v2
         with:
           header: playwright-failure
@@ -248,7 +269,7 @@ jobs:
 
   release:
     name: Attach .xdc to GitHub Release
-    needs: [build]
+    needs: [lint, typecheck, unit-tests, build, playwright]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
@@ -266,9 +287,26 @@ jobs:
         with:
           name: data-dealer-casual-xdc
 
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: CHANGELOG.md
+          sparse-checkout-cone-mode: false
+          path: src
+
+      # Release body = this version's CHANGELOG.md section.  Fails if the
+      # section is missing, so a tag can't ship without a changelog entry.
+      - name: Extract release notes
+        run: |
+          awk -v v="${GITHUB_REF_NAME#v}" '/^## \[/ { p = index($0, "## [" v "]") == 1; next } p' src/CHANGELOG.md > release-notes.md
+          test -s release-notes.md || { echo "::error::CHANGELOG.md has no '## [${GITHUB_REF_NAME#v}]' section"; exit 1; }
+
+      # xdcget (webxdc store) takes the first *.xdc asset of the latest
+      # release.  GitHub lists assets by name, not upload order, so casual
+      # wins only because "casual" < "hq".  Keep it sorting first if renaming.
       - name: Attach to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          body_path: release-notes.md
           files: |
             data-dealer-hq.xdc
             data-dealer-casual.xdc

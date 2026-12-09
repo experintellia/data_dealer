@@ -1,4 +1,3 @@
-// @ts-nocheck — strict-TS quarantine; remove when this file is migrated to TS (issue #147)
 import { execSync } from 'node:child_process';
 import { existsSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -11,16 +10,13 @@ import { beforeAll, describe, expect, it } from 'vitest';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
-// Skip the rebuild if both `.xdc` artifacts are already present at the
-// repo root.  Avoids spending ~60 s on a redundant `pnpm build:all` in
-// CI (where the workflow already ran the build as a previous step) and
-// avoids tripping vitest's worker-RPC heartbeat timeout on the long
-// `oxipng -o max` pass.  Local cold-start `pnpm test` still gets a
-// clean build.
+// Always rebuild: leftover `.xdc` files at the repo root may come from an
+// older vite config, and asserting against them would hide a broken build.
+// The exception is CI's build job, which has just run `pnpm build:all` itself
+// and sets BUILD_TEST_REUSE=1 so it does not build everything twice.
+const isRelease = process.env.BUILD_RELEASE === '1';
 beforeAll(() => {
-  const haveHq = existsSync(join(root, 'data-dealer-hq.xdc'));
-  const haveCasual = existsSync(join(root, 'data-dealer-casual.xdc'));
-  if (haveHq && haveCasual) return;
+  if (process.env.BUILD_TEST_REUSE === '1') return;
   execSync('pnpm build:all', { cwd: root, stdio: 'pipe' });
 }, 180_000);
 
@@ -129,10 +125,10 @@ describe('dist/scripts/esm-bundle.js', () => {
   });
 
   // Default builds (BUILD_RELEASE unset) emit a separate .map file; tag
-  // builds set BUILD_RELEASE=1 to drop it.  Local `pnpm test` always
-  // takes the dev/test branch, so the .map should be present.
-  it('ships a sourcemap for dev/test builds', () => {
-    expect(existsSync(join(root, 'dist', 'scripts', 'esm-bundle.js.map'))).toBe(true);
+  // builds set BUILD_RELEASE=1 to drop it.  The build under test (this
+  // file's own or CI's) inherits the same BUILD_RELEASE as the test.
+  it('ships a sourcemap for dev/test builds, none for release builds', () => {
+    expect(existsSync(join(root, 'dist', 'scripts', 'esm-bundle.js.map'))).toBe(!isRelease);
   });
 });
 
@@ -151,29 +147,6 @@ describe('dist/css/*.css are minified', () => {
       // indented lines.  An unminified hand-written file has many.
       const indentedLines = css.split('\n').filter((l) => /^\s+\S/.test(l));
       expect(indentedLines.length).toBe(0);
-    });
-  }
-});
-
-// Regression guard for the JSON-compaction plugin (minifyStaticJson) in
-// vite.config.js.  Source rulesets and i18n catalogs are pretty-printed
-// with 2-space indent; the plugin re-stringifies without whitespace at
-// closeBundle.  Verify the indentation is gone — newline + space at the
-// start of any inner line is the unambiguous signal.
-describe('dist/data + dist/i18n JSON is whitespace-stripped', () => {
-  const samples = [
-    join('data', 'ruleset_base.json'),
-    join('i18n', 'ruleset.en.json'),
-    join('i18n', 'ruleset.de.json'),
-    join('i18n', 'de_AT.json'),
-  ];
-  for (const rel of samples) {
-    it(`dist/${rel} has no indented lines`, async () => {
-      const { readFileSync } = await import('node:fs');
-      const text = readFileSync(join(root, 'dist', rel), 'utf8');
-      // JSON.stringify(x) with no third arg produces zero internal
-      // whitespace; \n  signals the source pretty-print survived.
-      expect(text).not.toMatch(/\n\s/);
     });
   }
 });
@@ -219,13 +192,14 @@ describe.each([
   it('contains static asset directories', () => {
     const listing = listXdc();
     expect(listing).toMatch(/\bimg\//);
-    expect(listing).toMatch(/\bi18n\//);
     expect(listing).toMatch(/\bcss\//);
     expect(listing).toMatch(/\bscripts\//);
     expect(listing).toMatch(/\bfont\//);
-    expect(listing).toMatch(/\bdata\//);
-    // views/*.html are `?raw`-imported into esm-bundle.js — no standalone dir.
+    // views/*.html (`?raw`) and data/ + i18n/ JSON are imported into
+    // esm-bundle.js — no standalone dirs.
     expect(listing).not.toMatch(/\bviews\//);
+    expect(listing).not.toMatch(/\bdata\//);
+    expect(listing).not.toMatch(/\bi18n\//);
     // Vendor libs are bundled into esm-bundle.js (#192); no vendor/ dir.
     expect(listing).not.toMatch(/\bvendor\//);
   });

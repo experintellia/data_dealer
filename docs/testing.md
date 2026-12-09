@@ -38,19 +38,6 @@ it('charges complete after 1 day', () => {
 });
 ```
 
-### Clock-skew guard
-
-`scripts/state.js` applies `Math.max(clockNow(), state.last_seen_ts)` before
-every reducer call.  This means:
-
-- Setting the override **forward** in time works as expected — charges fire,
-  AP accumulates.
-- Setting the override **behind** the highest previously-recorded `last_seen_ts`
-  does **not** rewind stored progress; the guard clamps to the recorded floor.
-
-This mirrors the production clock-skew guard that protects against devices with
-misconfigured system clocks.
-
 ### Using the clock from a browser devtools session
 
 When the app URL contains `?devtools=1`, the page exposes `window.__dd`:
@@ -128,3 +115,41 @@ const otherRowSelector = `[data-testid="dd-leaderboard-row-${addr}"]`;
 The placeholders correspond to:
 - `{gestalt}`: The perp's unique identifier (e.g., `agent_4`, `proxy_2`)
 - `{id}`: The player's unique identifier from the scoreboard (address, id, 'self' for current user, or rank position fallback)
+
+## Random-session replay tests (`tests/sim/`)
+
+The handler suites check each op against a hand-built state.
+`tests/sim/replay-roundtrip.test.js` instead plays long seeded random sessions
+through the real handlers, starting from a fresh game, and checks the
+properties the multiplayer model depends on:
+
+- every update payload survives the JSON round trip a messenger puts it
+  through (no `NaN`, `Infinity`, `undefined` in arrays, Dates…);
+- a cold start that replays the update log rebuilds the live state;
+- another player replaying the same log keeps their own game and gets a
+  leaderboard row matching the sender's totals;
+- `exportSave` → `importSave` into a fresh chat restores the game;
+- `game_values` stay finite and non-negative after every action;
+- materializing idle time in steps equals materializing it at once;
+- when two players take turns in one chat, each one's game equals the game
+  built from their own updates alone.
+
+`tests/sim/_sim.js` holds the driver: a fake messenger that JSON-serialises
+every update (unlike `tests/handlers/_webxdc-harness.js`, which passes
+objects by reference) and lets several players share one chat log.
+
+CI runs 8 seeds × 250 actions.  A failure names its seed:
+
+    SIM_SEED=5 pnpm vitest run tests/sim          # one seed
+    SIM_SEEDS=300 pnpm vitest run tests/sim       # wider sweep
+    SIM_SEEDS=40 SIM_STEPS=1500 pnpm vitest run tests/sim   # longer games
+
+When you add a handler, add it to `ACTIONS` in `_sim.js` so these
+properties cover it too.
+
+## Coverage floor
+
+`pnpm test:coverage` (what CI runs) fails if coverage drops below the
+thresholds in `vitest.config.js`: a global floor plus higher per-file floors
+for the engine (`LocalEngine.ts`, `state.ts`, `materializer.ts`, `clock.ts`).
+Raise them as coverage grows.

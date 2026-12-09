@@ -1,9 +1,9 @@
 // Render-side `Node` base class — the foundation that every render
-// primitive (Sprite, Circle, Text, Perp, Decorator, Cable, Popup,
-// Statusbar, ViewMap, …) extends via util.extend.  Owns positioning,
+// primitive (Sprite, Text, Perp, Decorator, Cable, Statusbar, ViewMap,
+// …) extends.  Owns positioning,
 // transforms, opacity, the DOM/jQuery wrapper, the children/decorators
 // collections, and the click/drag wiring.
-// The `_instances` / `_ids` registry lives in scripts/render/renderRegistry.ts.
+// The `_ids` registry lives in scripts/render/renderRegistry.ts.
 // Injection seams for `setRenderNodeRegistry` and `setRenderNodeTickers`
 // have been retired in favor of direct imports.
 
@@ -13,7 +13,7 @@ import { RenderSet } from './RenderSet.js';
 import { RenderSlowTicker } from './RenderSlowTicker.js';
 import { type JQueryRenderElem, type JQueryRenderEvent, getRenderJQuery } from './_jqueryShim.js';
 import { resolveTween, tickerRemoveListener } from './renderCreatejsTicker.js';
-import { nodeCount, registerNode, unregisterNode } from './renderRegistry.js';
+import { nextNodeId, registerNode, unregisterNode } from './renderRegistry.js';
 
 // ── DOM / jQuery surface that Node touches ──────────────────────────────────
 //
@@ -36,6 +36,9 @@ type NodeDomEvent = JQueryRenderEvent;
 // to keep the TS variance check happy when callers narrow further).
 interface DragHandlerLike {
   scale: number;
+  dragging: boolean;
+  /** Increments on every dragstart. */
+  gesture: number;
   domelem: Window;
   collisionNodes: OrderedSet<{ getPosition(): { x: number; y: number } }>;
   addListener(node: RenderNode): void;
@@ -102,12 +105,9 @@ export class RenderNode {
   children!: RenderSet<RenderNode>;
   decorators!: RenderSet<RenderNode>;
 
-  // Defaults live on the prototype (see static-init block below) so that
-  // legacy function-constructor subclasses extended via util.extend pick
-  // them up through the prototype chain even when they don't call into
-  // RenderNode's constructor.  `declare` keeps TS aware of the shape
-  // without emitting per-instance initialisers that would shadow the
-  // prototype defaults.
+  // Defaults live on the prototype (see static-init block below).
+  // `declare` keeps TS aware of the shape without emitting per-instance
+  // initialisers that would shadow the prototype defaults.
   declare x: number;
   declare y: number;
   declare z: number;
@@ -130,14 +130,12 @@ export class RenderNode {
   declare sticky: boolean;
   declare extendClass: string | undefined;
 
-  // Optional links set by addChild / addDecorator / addPopup or by
+  // Optional links set by addChild / addDecorator or by
   // subclasses.  Declared as `T | undefined` (rather than optional
   // `T?`) so that legacy assignments such as `child.useDragHandler =
   // this.dragHandler` survive `exactOptionalPropertyTypes` even when
   // the right-hand side is itself undefined.  `declare` keeps the
-  // declarations type-only — legacy `extend()` subclasses don't pass
-  // through RenderNode's constructor, so emitting per-instance
-  // initialisers would just shadow the prototype-chain lookup.
+  // declarations type-only, so no per-instance initialisers are emitted.
   declare parentNode: RenderNode | undefined;
   declare decoratedNode: RenderNode | undefined;
   declare dragHandler: DragHandlerLike | undefined;
@@ -205,7 +203,7 @@ export class RenderNode {
 
   init(config?: NodeConfig): void {
     const cfg: NodeConfig = config ?? {};
-    this._id = nodeCount();
+    this._id = nextNodeId();
     this.id = (cfg.id as string | undefined) ?? 'Node' + this._id;
     registerNode(this);
 
@@ -283,7 +281,7 @@ export class RenderNode {
       this.perpFrom.cables.remove(this);
     }
     this.jdomelem.remove();
-    unregisterNode(this._id);
+    unregisterNode(this);
   }
 
   addChild(child: RenderNode): RenderNode {
@@ -297,20 +295,6 @@ export class RenderNode {
     child.useDragHandler = this.dragHandler;
     child.onAddInit();
     return child;
-  }
-
-  addPopup(popup: RenderNode): RenderNode | undefined {
-    if (!this.popupContainerDomelem) {
-      return undefined;
-    }
-    this.popupContainerDomelem.empty();
-    this.popupContainerDomelem.append(popup.jdomelem);
-    popup.parentNode = this;
-    this.children.add(popup);
-    popup.dragHandler = popup.dragHandler ?? this.dragHandler;
-    popup.useDragHandler = this.dragHandler;
-    popup.onAddInit();
-    return popup;
   }
 
   addDecorator(deco: RenderNode): RenderNode | string {
@@ -334,10 +318,6 @@ export class RenderNode {
     deco.decoratedNode = this;
     this.parentNode.addChild(deco);
     return deco;
-  }
-
-  removeChild(node: RenderNode): void {
-    this.children.remove(node);
   }
 
   getPosition(): { x: number; y: number } {
@@ -403,22 +383,8 @@ export class RenderNode {
     };
   }
 
-  getScaledPosition(): { x: number; y: number } {
-    return {
-      x: this.x + this.getScaledSize().width / 2,
-      y: this.y + this.getScaledSize().height / 2,
-    };
-  }
-
   moveTo(pos: { x: number; y: number }): void {
     this.setPosition(pos);
-  }
-
-  moveBy(vector: { x: number; y: number }): void {
-    this.moveTo({
-      x: this.getPosition().x + vector.x,
-      y: this.getPosition().y + vector.y,
-    });
   }
 
   clipCablePos(newPos: { x: number; y: number }): { x: number; y: number } {
@@ -551,13 +517,14 @@ export class RenderNode {
       'px,' +
       this.transY +
       'px,0px)';
+    // Unprefixed transform / transform-style work in every WebView we run
+    // in (iOS 9+, Android Chromium).  backface-visibility only lost its
+    // prefix in Safari 15.4, so older iOS keeps the -webkit- one.
     this.css({
-      '-webkit-transform-style': 'preserve-3d',
+      'transform-style': 'preserve-3d',
       '-webkit-backface-visibility': 'hidden',
-      '-moz-transform-style': 'preserve-3d',
-      '-webkit-transform': transform,
-      '-moz-transform': transform,
-      '-transform': transform,
+      'backface-visibility': 'hidden',
+      transform,
     });
   }
 
@@ -647,7 +614,13 @@ export class RenderNode {
         const handler = this.useDragHandler;
         if (!handler) return;
 
+        // The gesture this press starts; set by dragstart() below.
+        let gesture = -1;
         this.dragDelay = window.setTimeout(() => {
+          // Released before the long-press delay, possibly outside this
+          // node (only the window saw the mouseup): no drag to join, even
+          // if another node's drag has started since.
+          if (!handler.dragging || handler.gesture !== gesture) return;
           handler.addListener(this);
           this.cancelClick = true;
           handler.off('catchup');
@@ -663,6 +636,7 @@ export class RenderNode {
         });
 
         handler.dragstart(e);
+        gesture = handler.gesture;
       });
       this.on('mouseup touchend', (_e) => {
         const handler = this.useDragHandler;
@@ -686,12 +660,37 @@ export class RenderNode {
     }
   }
 
+  /** Whether a touch on this node may pan its scrolling ancestor
+   *  natively.  Cards in a scrolling ViewTab (Missions, Leaderboard)
+   *  override this to `true`: a cancelled `touchstart` blocks native
+   *  scrolling, so a swipe that began on a card never scrolled the tab.
+   *  Map nodes keep the default, because the map pans in JS. */
+  protected allowsNativeTouchScroll(): boolean {
+    return false;
+  }
+
   setClickable(bit: boolean): void {
     this.cancelClick = true;
     if (bit) {
       this.clickable = true;
+      // Where the current native-scroll touch started (see below).
+      let touchStart: { x: number; y: number } | null = null;
+      const firstTouch = (e: NodeDomEvent) => {
+        const orig = e.originalEvent;
+        return orig?.touches?.[0] ?? orig?.changedTouches?.[0];
+      };
       this.on('mousedown touchstart', (e) => {
-        e.preventDefault();
+        touchStart = null;
+        if (e.type === 'touchstart' && this.allowsNativeTouchScroll()) {
+          // Leave the touch uncancelled so the browser can scroll.  A
+          // move past the tap slop (or a touchcancel) makes it a swipe,
+          // not a tap.  The touchend below still cancels a real tap, so
+          // no compatibility mouse events double-fire the click.
+          const t = firstTouch(e);
+          touchStart = t ? { x: t.pageX, y: t.pageY } : null;
+        } else {
+          e.preventDefault();
+        }
         e.stopPropagation();
         this.cancelClick = false;
         if (this.cancelClickTimeout !== undefined) {
@@ -701,7 +700,25 @@ export class RenderNode {
           this.cancelClick = true;
         }, 1000);
       });
+      this.on('touchmove', (e) => {
+        if (!touchStart) return;
+        const t = firstTouch(e);
+        if (t && Math.hypot(t.pageX - touchStart.x, t.pageY - touchStart.y) > 10) {
+          this.cancelClick = true;
+        }
+      });
+      this.on('touchcancel', () => {
+        if (touchStart) this.cancelClick = true;
+      });
       this.on('mouseup touchend', (e) => {
+        // A native-scroll touch left its touchstart uncancelled, so cancel
+        // its touchend whether or not it was a tap: otherwise a still hold
+        // past the tap window gets compatibility mouse events, whose
+        // mousedown/mouseup would fire vclick after all.
+        if (e.type === 'touchend' && touchStart) {
+          touchStart = null;
+          if (e.originalEvent?.cancelable !== false) e.preventDefault();
+        }
         if (!this.cancelClick) {
           e.preventDefault();
           e.stopPropagation();
@@ -740,6 +757,7 @@ export class RenderNode {
     } else {
       if (this.clickable) {
         this.off('mouseup touchend');
+        this.off('touchmove touchcancel');
         this.off('dblclick dbltap');
         this.off('mouseenter');
         this.off('mouseleave');

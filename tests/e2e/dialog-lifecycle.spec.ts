@@ -447,7 +447,7 @@ test.describe('Section D — perp popups', () => {
 
 // ── Section F: button-level FX animations (no_cash / no_AP / error) ──────
 //
-// These aren't standalone overlays — they are CSS class toggles + EaselJS
+// These aren't standalone overlays — they are CSS class toggles + TweenJS
 // tweens on a button inside an open popup, fired when the engine returns an
 // insufficient-cash / insufficient-AP / generic error response.  The
 // RenderPopup wrapper exposes them as `popup.trigger('no_cash')` etc.; we
@@ -503,7 +503,7 @@ test.describe('Section G — extended notification popups', () => {
     // (different from the karma-status info popup, which has no extendClass).
     await page.evaluate(() => {
       const groot = (window as any).__dd?._app?.game;
-      groot.makeNotifications({ karma: { gestalt: 'karma013', dec: 5 } });
+      groot.makeNotifications({ karma: { gestalt: 'karma013' } });
     });
     await expect(page.locator('.PopupContainer.lockOn.Alert')).toBeVisible({ timeout: 5_000 });
     // popup_karma.html for a Karmalizer payload renders the title as "karma
@@ -1526,8 +1526,10 @@ test.describe('Section M — Subpop close + simple TokenPerp', () => {
 
     // Click the SubpopClose X.  The handler at RenderTopLevelUI.ts:822
     // strips .open from the subpop and clears .hasPopup from the parent
-    // .PopupTab, but the parent popup itself stays mounted.
-    await subpop.locator('.SubpopClose').first().click({ force: true });
+    // .PopupTab, but the parent popup itself stays mounted.  No `force`:
+    // the subpop scales in over 0.2s, and a forced click mid-transition
+    // lands beside the still-moving X.
+    await subpop.locator('.SubpopClose').first().click();
 
     // Subpop is no longer .open; parent popup still has lockOn.
     await expect(
@@ -1561,12 +1563,9 @@ test.describe('Section M — Subpop close + simple TokenPerp', () => {
 //   scripts/LocalEngine.ts:10).  The AboutPopup Preact port dropped the
 //   Debug tab entirely, so this affordance no longer exists.
 //
-// - button_click.RefreshButton listener exists at GameNode.ts:807 but no
-//   template uses data-button-id="RefreshButton".  Dead handler.
-//
-// - button_click.UpgradeButton listener exists at GameNode.ts:787 (calls
-//   gnode.Charge) but no template uses data-button-id="UpgradeButton".
-//   Dead handler.
+// - button_click.RefreshButton / button_click.UpgradeButton listeners
+//   (GameNode.initPopupEvents) had no emitter — no template used either
+//   data-button-id.  Deleted together with GameRoot.refresh().
 //
 // If a phase 2 follow-up reintroduces any of these as a real affordance,
 // add a test alongside the new template / handler.

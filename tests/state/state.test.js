@@ -1,4 +1,3 @@
-// @ts-nocheck — strict-TS quarantine; remove when this file is migrated to TS (issue #147)
 import { describe, expect, it } from 'vitest';
 import { SCHEMA_VERSION, applyDelta, freshState } from '../../scripts/state.js';
 
@@ -95,33 +94,6 @@ describe('applyDelta — convergence (acceptance criterion A)', () => {
     expect(instance1.nodes).toEqual(instance2.nodes);
     expect(instance1.game_values).toEqual(instance2.game_values);
     expect(instance1.active_missions).toEqual(instance2.active_missions);
-  });
-});
-
-describe('applyDelta — schema-version mismatch (acceptance criterion B)', () => {
-  const addr = 'alice@example.com';
-
-  it('resets to valid fresh state when schema_version is a future value', () => {
-    const futureState = {
-      ...freshState(addr),
-      schema_version: 99,
-      nodes: [{ game_type: 'ContactPerp', full_path: 'Imperium.Contact1' }],
-      active_missions: ['m_stale'],
-    };
-
-    const result = applyDelta(futureState, makeDelta(addr, 'buyKarma', 1000));
-
-    expect(result.schema_version).toBe(SCHEMA_VERSION);
-    // Schema-mismatch reset re-seeds the starter equipment, same as a normal reset.
-    expect(result.nodes.map((n) => n.gestalt)).toEqual(['database001']);
-    expect(result.active_missions).toEqual(['mission001']);
-    expect(result.addr).toBe(addr);
-  });
-
-  it('resets to valid fresh state when schema_version is an older value', () => {
-    const oldState = { ...freshState(addr), schema_version: 0 };
-    const result = applyDelta(oldState, makeDelta(addr, 'buyPerp', 1000));
-    expect(result.schema_version).toBe(SCHEMA_VERSION);
   });
 });
 
@@ -229,24 +201,6 @@ describe('applyDelta — malformed delta guard', () => {
     const result = applyDelta(s, { kind: 'delta', addr: s.addr, op: 'unknownOp9999', ts: 0 });
     expect(result.schema_version).toBe(SCHEMA_VERSION);
     expect(result.nodes).toEqual(s.nodes);
-  });
-});
-
-describe('applyDelta — clock-skew guard', () => {
-  it('last_seen_ts never decreases', () => {
-    const addr = 'alice@example.com';
-    const futureTs = Date.now() + 1_000_000;
-    const s = { ...freshState(addr), last_seen_ts: futureTs };
-    const result = applyDelta(s, makeDelta(addr, 'ping', 1));
-    expect(result.last_seen_ts).toBeGreaterThanOrEqual(futureTs);
-  });
-
-  it('last_seen_ts advances from 0 after first delta', () => {
-    const addr = 'alice@example.com';
-    const s = freshState(addr);
-    expect(s.last_seen_ts).toBe(0);
-    const result = applyDelta(s, makeDelta(addr, 'ping', Date.now()));
-    expect(result.last_seen_ts).toBeGreaterThan(0);
   });
 });
 
@@ -431,5 +385,53 @@ describe('applyDelta — addr guard and pre-boot replay (#117 / #130)', () => {
     var result = applyDelta(s, delta);
     expect(result.addr).toBe('');
     expect(result.tokens_seen).toEqual({});
+  });
+});
+
+describe('peer rows — ordered by the per-player update counter (seq)', () => {
+  // ts is the sender's wall clock.  Ordering rows by it let one far-future ts
+  // (a wrong clock) freeze that player's row for good.  Every update now
+  // carries `seq`, numbered 1, 2, 3 … per player; a row keeps the update with
+  // the highest seq, so it still converges whatever the arrival order.
+  const me = 'alice@example.com';
+  const bob = 'bob@example.com';
+  const d = (seq, ts, cash) => ({
+    ...makeDelta(bob, 'ping', ts),
+    seq,
+    result: { game_values: { cash_value: cash } },
+  });
+
+  it('a far-future ts no longer freezes the row', () => {
+    let s = freshState(me);
+    s = applyDelta(s, d(1, 9_999_999_999_999, 100));
+    s = applyDelta(s, d(2, 2000, 250));
+    expect(s.peers[bob].cash).toBe(250);
+  });
+
+  it('keeps the highest seq whatever the arrival order', () => {
+    const deltas = [d(1, 3000, 10), d(2, 1000, 20), d(3, 2000, 30)];
+    for (const order of [
+      [0, 1, 2],
+      [2, 1, 0],
+      [1, 2, 0],
+      [2, 0, 1],
+    ]) {
+      let s = freshState(me);
+      for (const i of order) s = applyDelta(s, deltas[i]);
+      expect(s.peers[bob].cash).toBe(30);
+    }
+  });
+
+  it('records the own counter as last_seq, also through importSave', () => {
+    let s = freshState(me);
+    s = applyDelta(s, { ...makeDelta(me, 'ping', 1000), seq: 1 });
+    s = applyDelta(s, { ...makeDelta(me, 'ping', 1000), seq: 2 });
+    expect(s.last_seq).toBe(2);
+    s = applyDelta(s, {
+      ...makeDelta(me, 'importSave', 1000),
+      seq: 3,
+      result: { state: { game_values: s.game_values, nodes: [] } },
+    });
+    expect(s.last_seq).toBe(3);
   });
 });

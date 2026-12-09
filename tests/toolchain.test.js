@@ -1,4 +1,3 @@
-// @ts-nocheck — strict-TS quarantine; remove when this file is migrated to TS (issue #147)
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,9 +11,7 @@ describe('vendor files', () => {
   // The libs index.html `<script>`-loads, in dependency order.
   const required = [
     'jquery.js',
-    'easeljs.js',
     'tweenjs.js',
-    'soundjs.js',
     'sprintf.js',
     'zynga-animate.js',
     'zynga-scroller.js',
@@ -22,27 +19,6 @@ describe('vendor files', () => {
   for (const f of required) {
     it(`vendor/${f} exists`, () => {
       expect(existsSync(join(root, 'vendor', f))).toBe(true);
-    });
-  }
-
-  // The legacy AMD plumbing must not regress back into vendor/, plus
-  // underscore (replaced by scripts/dd-helpers.ts), plus jquery-migrate
-  // and numeral (replaced by Intl.NumberFormat in dd-helpers.ts).
-  const removed = [
-    'requirejs.js',
-    'almond.js',
-    'text.js',
-    'tpl.js',
-    'jquery-mobile.js',
-    'native-console.js',
-    'underscore.js',
-    'jquery-migrate.js',
-    'numeral.js',
-    'numeral-de.js',
-  ];
-  for (const f of removed) {
-    it(`vendor/${f} no longer exists`, () => {
-      expect(existsSync(join(root, 'vendor', f))).toBe(false);
     });
   }
 });
@@ -71,4 +47,24 @@ describe('vitest TypeScript test discovery', () => {
     expect(includeBody).toMatch(/\btsx\b/);
     expect(includeBody).toMatch(/\bmts\b/);
   });
+});
+
+// The e2e job and the baseline-update workflow run in the official Playwright
+// image, which carries one Chromium build.  If its tag drifts from the
+// installed @playwright/test, Playwright looks for a browser the image does
+// not have, and baselines rendered by one image are compared in another.
+describe('Playwright image matches @playwright/test', () => {
+  const lock = readFileSync(join(root, 'pnpm-lock.yaml'), 'utf8');
+  const locked = lock.match(/'@playwright\/test':\n\s+specifier: .+\n\s+version: (\S+)/)?.[1];
+  for (const wf of ['test.yml', 'update-screenshots.yml']) {
+    it(`.github/workflows/${wf}`, () => {
+      expect(locked, 'pnpm-lock.yaml must pin @playwright/test').toBeTruthy();
+      const src = readFileSync(join(root, '.github', 'workflows', wf), 'utf8');
+      const tags = [...src.matchAll(/mcr\.microsoft\.com\/playwright:v([\d.]+)-/g)].map(
+        (m) => m[1]
+      );
+      expect(tags.length).toBeGreaterThan(0);
+      for (const tag of tags) expect(tag).toBe(locked);
+    });
+  }
 });

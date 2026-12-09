@@ -1,4 +1,3 @@
-// @ts-nocheck — strict-TS quarantine; remove when this file is migrated to TS (issue #147)
 import { afterEach, describe, expect, it } from 'vitest';
 import { advance, clearOverride, now, setOverride } from '../../scripts/clock.js';
 import { materialize } from '../../scripts/materializer.js';
@@ -76,41 +75,6 @@ describe('advance()', () => {
     expect(() => advance(-1)).toThrow(RangeError);
     // Clock must not have moved.
     expect(now()).toBe(1_000_000);
-  });
-});
-
-// ── clock-skew guard (state.js integration) ──────────────────────────────────
-//
-// Setting override below the current last_seen_ts must NOT rewind stored
-// progress.  The guard Math.max(clockNow(), last_seen_ts) in applyDelta
-// ensures this even when the clock override is stale or set backwards.
-
-describe('clock-skew guard survives a backwards override', () => {
-  function makeDelta(addr, op) {
-    return { kind: 'delta', addr, op, args: [], result: {}, ts: Date.now() };
-  }
-
-  it('last_seen_ts does not decrease when override < last_seen_ts', () => {
-    const addr = 'alice@example.com';
-    const highTs = Date.now() + 1_000_000; // 1000 s into the future
-    const s = { ...freshState(addr), last_seen_ts: highTs };
-
-    // Set override well below the recorded last_seen_ts
-    setOverride(highTs - 500_000);
-
-    const result = applyDelta(s, makeDelta(addr, 'ping'));
-    expect(result.last_seen_ts).toBeGreaterThanOrEqual(highTs);
-  });
-
-  it('last_seen_ts advances when override > last_seen_ts', () => {
-    const addr = 'alice@example.com';
-    const base = Date.now();
-    const s = { ...freshState(addr), last_seen_ts: base };
-
-    setOverride(base + 1_000_000);
-
-    const result = applyDelta(s, makeDelta(addr, 'ping'));
-    expect(result.last_seen_ts).toBe(base + 1_000_000);
   });
 });
 

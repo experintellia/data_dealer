@@ -12,7 +12,15 @@ const GAME_CONTAINER = '[data-testid="game-container"]';
 test('leaderboard tab: LEADERBOARD button appears in main menu', async ({ page }) => {
   const jsErrors: string[] = [];
   page.on('console', (msg) => {
-    if (msg.type() === 'error' && !msg.text().includes('favicon')) {
+    // Ignore favicon 404s, and avatar 404s: the webxdc avatar API answers
+    // 404 for a contact without a picture (scripts/webxdc-avatars.ts), and
+    // the simulator's players have none.  The dev server hid these behind
+    // its index.html fallback; the .xdc server returns real 404s.
+    if (
+      msg.type() === 'error' &&
+      !msg.text().includes('favicon') &&
+      !msg.location().url.includes('/__webxdc__/avatar/')
+    ) {
       jsErrors.push(msg.text());
     }
   });

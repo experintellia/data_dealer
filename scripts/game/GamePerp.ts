@@ -18,6 +18,7 @@ import {
   openDialog,
 } from '../components/popups/dialogManager.js';
 import i18n from '../i18n.js';
+import type { CollectResult } from '../remote-types.js';
 import { GameNode, getAllByGestalt, getByFirstId, getFirstId } from './GameNode.js';
 import { mergeData } from './mergeData.js';
 import { lookupPerpClass } from './perpRegistry.js';
@@ -37,7 +38,6 @@ export interface RenderNodeLike {
   cableTo?(target: unknown, opts: { mode: CableType }): void;
   cableAnimatedTo?(target: unknown, opts: { mode: CableType }, cb?: () => void): void;
   addDecorator?(deco: unknown): unknown;
-  addPopup?(popup: unknown): void;
   hide?(): void;
   show?(): void;
   remove?(): void;
@@ -105,6 +105,19 @@ export interface BuyPerpResult {
   error?: number;
 }
 
+/** The DecoratorReady surface the shared charge/collect lifecycle uses;
+ *  each collectable perp narrows it with the FX it plays on success. */
+export interface ReadyDecoratorLike {
+  on(ev: string, handler: (...args: unknown[]) => void): void;
+  setClickable(v: boolean): void;
+  setFrame(name: string): void;
+  FXSproing(): void;
+  FXPulse(): void;
+  FXNoAP(): void;
+  FXStop(): void;
+  FXError(): void;
+}
+
 /** Shared shape returned by `app.remote.chargePerp` for any
  *  lifecycle-style perp (ContactPerp / ClientPerp / ProjectPerp). */
 export interface ChargeResult {
@@ -170,7 +183,6 @@ export class GamePerp extends GameNode {
   path?: string;
   noConnect?: boolean;
   popupTemplateData?: Record<string, unknown>;
-  highlightTabs?: string[];
 
   // -------------------------------------------------------------------
   // Typed accessors (consolidated cast seam, per PR #177 review)
@@ -248,6 +260,110 @@ export class GamePerp extends GameNode {
    *  on a missing or malformed `data.result`. */
   protected _serverError(data: unknown): void {
     this.Error?.('The computer says NOOOO', data);
+  }
+
+  // -------------------------------------------------------------------
+  // Charge / collect lifecycle shared by Contact / Client / Project /
+  // TokenPerp.  Each subclass keeps its own pre-checks and FX; these
+  // helpers hold the parts that were copied four times.
+  // -------------------------------------------------------------------
+
+  /** Send chargePerp for this perp unless a charge is already running.
+   *  `onError` gets a result carrying an engine error code.  On success
+   *  the popup closes, `beforeValues` runs, the game values are applied,
+   *  `onCharged` plays the FX and the charge timer starts. */
+  protected _sendCharge(handlers: {
+    onError(r: ChargeResult): void;
+    beforeValues?(r: ChargeResult): void;
+    onCharged(r: ChargeResult): void;
+  }): void {
+    if (this.states.chargeRunning || !this.states.idle) return;
+    const chargeFn = appModule.getApplication().remote.chargePerp;
+    if (!chargeFn) return;
+    chargeFn(this.path || '')
+      .done((data) => {
+        const r = data.result;
+        if (!r) {
+          this._serverError(data);
+          return;
+        }
+        if (r.error) {
+          handlers.onError(r);
+          return;
+        }
+        (this.renderPopup as RenderPopupLike | undefined)?.trigger('popup_close');
+        handlers.beforeValues?.(r);
+        this.groot.updateGameValues(r.game_values || {}, r.levelup === true, r.missions);
+        handlers.onCharged(r);
+        this.markTimer({ duration: r.duration ?? 0, serverTime: 0, serverStart: 0 });
+      })
+      .fail((data) => {
+        this._serverError(data);
+      });
+  }
+
+  /** Send collectPerp with the ready decorator pulsing.  `onCollected`
+   *  gets the engine result when it carries an inner `result`.  On an
+   *  engine error the AP display is reconciled, `onError` plays the cue
+   *  and the decorator becomes clickable again; on a transport failure
+   *  it shows the error FX. */
+  protected _sendCollect(
+    deco: ReadyDecoratorLike,
+    onCollected: (r: CollectResult & { result: NonNullable<CollectResult['result']> }) => void,
+    onError: (r: CollectResult) => void
+  ): void {
+    deco.setClickable(false);
+    deco.setFrame('active');
+    deco.FXPulse();
+    const collectFn = appModule.getApplication().remote.collectPerp;
+    if (!collectFn) return;
+    const reset = (): void => {
+      deco.FXStop();
+      deco.setClickable(true);
+      deco.setFrame('normal');
+    };
+    collectFn(this.path || '')
+      .done((data) => {
+        const r = data.result;
+        if (r?.result) {
+          onCollected(r as CollectResult & { result: NonNullable<CollectResult['result']> });
+        } else if (r?.error) {
+          this.groot.reconcileAP(r);
+          onError(r);
+          reset();
+        } else {
+          this._serverError(data);
+        }
+      })
+      .fail(() => {
+        deco.FXError();
+        reset();
+      });
+  }
+
+  /** The charge timer ran out: end the charge and put a ready decorator
+   *  on the perp that collects on click.  Returns the decorator, or
+   *  undefined when the perp has no render node. */
+  protected _showReady<D extends ReadyDecoratorLike>(
+    onCollectClick: () => void,
+    config?: { mode: 'money' | 'gear' }
+  ): D | undefined {
+    this.setState('idle', false);
+    this.setState('chargeRunning', false);
+    (this.renderTimer as { FXPuff?(): void } | undefined)?.FXPuff?.();
+    const rn = this.renderApi;
+    if (!rn?.addDecorator) return undefined;
+    const Render = getRender() as Pick<RenderApi, 'DecoratorReady'>;
+    // Keep our own reference: addDecorator returns a string, not the
+    // decorator, when the node has no parent yet.
+    const deco = new Render.DecoratorReady(config) as unknown as D;
+    rn.addDecorator(deco);
+    deco.FXSproing();
+    deco.on('vclick', function (e: unknown) {
+      GamePerp._stopProp(e);
+      onCollectClick();
+    });
+    return deco;
   }
 
   override initEventHandlers(): void {

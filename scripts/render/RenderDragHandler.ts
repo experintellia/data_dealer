@@ -5,6 +5,7 @@
 // jQuery `$` global and the previously-extracted RenderSet.
 
 import { OrderedSet } from '../game/OrderedSet.js';
+import { getRenderJQuery } from './_jqueryShim.js';
 
 // Module-load DOM-availability probes; both values are fixed for the
 // lifetime of this realm.
@@ -68,6 +69,9 @@ export class RenderDragHandler {
   listeners: DraggableNode[];
   state: 'stopped' | 'started' | 'moved';
   dragging: boolean;
+  /** Increments on every dragstart, so a node's pending long-press timer
+   *  can tell whether the gesture it was started in is still the current one. */
+  gesture = 0;
   dragVector: { x: number; y: number };
   dragStartPos: { x: number; y: number };
   dragMovePos: { x: number; y: number };
@@ -77,11 +81,7 @@ export class RenderDragHandler {
     [];
 
   constructor() {
-    const $ = globalThis.jQuery ?? globalThis.$;
-    if (!$) {
-      throw new Error('RenderDragHandler requires the jQuery global to be loaded.');
-    }
-    this.jdomelem = $(window) as unknown as JQueryEventTarget;
+    this.jdomelem = getRenderJQuery('RenderDragHandler')(window) as unknown as JQueryEventTarget;
     this.domelem = window;
     this.scale = 1;
     this.listeners = [];
@@ -104,15 +104,6 @@ export class RenderDragHandler {
     this.listeners.push(node);
   }
 
-  removeListener(node: DraggableNode): void {
-    const index = this.listeners.indexOf(node);
-    if (index !== -1) {
-      const listener = this.listeners[index];
-      if (listener) listener.trigger('dragend');
-      this.listeners.splice(index, 1);
-    }
-  }
-
   dragstart(e: DragEventLike): void {
     this.state = 'started';
     // FIXME: trigger touchhandling broken?!
@@ -124,6 +115,7 @@ export class RenderDragHandler {
     this.dragStartPos = userPos;
     this.dragMovePos = userPos;
     this.dragging = true;
+    this.gesture++;
     this.dragVector.x = (this.dragMovePos.x - this.dragStartPos.x) * this.scale;
     this.dragVector.y = (this.dragMovePos.y - this.dragStartPos.y) * this.scale;
   }
@@ -139,6 +131,9 @@ export class RenderDragHandler {
     }
     this.listeners.length = 0;
     this.dragging = false;
+    // A node pressed in this gesture but not yet attached must not join
+    // a later one.
+    this.off('catchup');
   }
 
   on(event: string, func: (e: DragEventLike) => void): void {
@@ -249,46 +244,6 @@ export class RenderDragHandler {
       }
     });
     return coll;
-  }
-
-  getCollisions(_node?: DraggableNode): boolean {
-    if (this.collisionNodes.set.length === 0) {
-      return false;
-    }
-    // TODO: Calculate or store Bounding-Box on Perp generation for performance reasons
-    //       and to get better visual collisions (e.g. store in framemaps...)
-    const data: Array<{
-      tl: { x: number; y: number };
-      tr: { x: number; y: number };
-      bl: { x: number; y: number };
-      br: { x: number; y: number };
-    }> = [];
-    this.collisionNodes.each((other) => {
-      const posX = other.getPosition().x - other.offsetX;
-      const posY = other.getPosition().y - other.offsetY;
-      const width = other.getSize().width;
-      const height = other.getSize().height;
-      data.push({
-        tl: { x: posX, y: posY },
-        tr: { x: posX + width, y: posY },
-        bl: { x: posX, y: posY + height },
-        br: { x: posX + width, y: posY + height },
-      });
-    });
-
-    let i = data.length;
-    while (i--) {
-      let l = data.length;
-      while (l-- && l !== i) {
-        const a = data[i];
-        const b = data[l];
-        if (!a || !b) continue;
-        if (!(b.br.x < a.bl.x || b.bl.x > a.br.x || b.bl.y < a.tl.y || b.tl.y > a.bl.y)) {
-          return true;
-        }
-      }
-    }
-    return false;
   }
 
   init(): void {
