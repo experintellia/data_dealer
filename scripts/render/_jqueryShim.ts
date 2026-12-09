@@ -113,6 +113,7 @@ export interface JQueryRenderElem<E extends HTMLElement = HTMLElement> {
 export interface JQueryRenderEvent {
   pageX?: number;
   pageY?: number;
+  buttons?: number;
   shiftKey?: boolean;
   type?: string;
   scale?: number;
@@ -123,6 +124,7 @@ export interface JQueryRenderEvent {
   originalEvent?: {
     touches?: ArrayLike<{ pageX: number; pageY: number }>;
     changedTouches?: ArrayLike<{ pageX: number; pageY: number }>;
+    cancelable?: boolean;
   };
   target?: unknown;
   preventDefault(): void;
