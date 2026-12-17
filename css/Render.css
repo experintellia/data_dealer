@@ -3208,14 +3208,25 @@ button {
   }
 }
 
-/* --- Popup dialogs on narrow phone viewports ----------------------------
+/* --- Popup dialogs on narrow or short viewports -------------------------
+ * The dialog-fit blocks below apply at `(max-width: 768px)` and also at
+ * `(max-height: 640px)`: a phone held sideways is wider than 768 px (iPhone
+ * 13: 844 × 390) but far shorter than the ~560–630 px desktop dialog, which
+ * then ran off the top and bottom of the screen (close X above the
+ * viewport, action button below it).  640 px is just above the tallest
+ * desktop dialogs (mission briefing + banner, About: ~600 px), so those
+ * never overflow a desktop window.  The perp popups are ~560 px, so a
+ * desktop window between about 560 and 640 px tall now shows them in the
+ * bottom-docked phone layout although the desktop one would have fitted.
+ *
+ * Narrow viewports:
  * Base `.PopupBody { width: 588 }` + `.Popup { width: 600 }` overflow the
  * iPhone-SE 375-px viewport by ~106 px.  Generic shrink-to-viewport rule
  * covers every popup (Tutorial / LevelUp / Mission / Contact / Client /
  * Pusher / Token / Karma / About).  Per-variant rules below add layout
  * specifics (inner scroll for Mission, MarcoSpeech margin, etc.).
  * --------------------------------------------------------------------- */
-@media (max-width: 768px) {
+@media (max-width: 768px), (max-height: 640px) {
   .Popup {
     width: auto;
     margin: 0;
@@ -3335,7 +3346,7 @@ button {
  * the logo to 80×80 floated left, and flow the text full-width beside
  * and below it so it wraps inside the dialog.
  * --------------------------------------------------------------------- */
-@media (max-width: 768px) {
+@media (max-width: 768px), (max-height: 640px) {
   .PopupContainer .NotificationBody {
     height: auto;
   }
@@ -3394,6 +3405,34 @@ button {
   }
 }
 
+/* Screen shorter than the "New …!" card (phone held sideways): the card and
+ * the speech bubble scroll inside the body and the OK button stays pinned
+ * at its bottom edge, instead of hanging out below the card or off screen.
+ * The top margin + height cap keep the rotated banner, which rises ~37 px
+ * above the body, on screen.  Height-only query: portrait phones and
+ * desktop windows are taller than the card and keep their layout. */
+@media (max-height: 480px) {
+  .PopupContainer .PopupBody.NotificationBody {
+    margin-top: 24px;
+    max-height: calc(100vh - 60px);
+  }
+  .PopupContainer .NotificationContent {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  .PopupContainer .NotificationContent .NotificationButtons {
+    position: sticky;
+    bottom: 0;
+    background: #fff;
+    /* The button row is shifted 12 px left (base `.PopupButtons`); extend
+     * its white backing to the card's right edge so scrolled content
+     * doesn't peek out beside it. */
+    box-shadow: 12px 0 0 #fff;
+  }
+}
+
 /* --- Popup `.PopupHeader` reflow on phone viewports -------------------
  * Every perp/status popup (Status, Token, City, Project, Contact,
  * Client, ProvidedPerp/Karma, ProfileSet) uses the `PopupHeader`
@@ -3412,7 +3451,7 @@ button {
  * (0,3,0) specificity so it beats the per-popup desktop header rules
  * (`.PopupBody.Status .PopupHeader { height:260px }`,
  * `.TokenPerp .PopupHeader { height:310px }`, …) on mobile. */
-@media (max-width: 768px) {
+@media (max-width: 768px), (max-height: 640px) {
   .PopupContainer .PopupBody .PopupHeader {
     flex-shrink: 0;
     height: auto;
@@ -3571,6 +3610,13 @@ button {
     display: flex;
     flex-direction: column;
     max-height: calc(100vh - 24px);
+  }
+  /* The mission briefing carries its "New mission!" banner above the
+   * body (24-px top margin, see `.PopupBody.MissionBody`).  Leave room for
+   * it, so on a screen shorter than the briefing (phone held sideways) the
+   * banner and the close X stay on screen and the goals scroll instead. */
+  .PopupContainer .PopupBody.MissionBody {
+    max-height: calc(100vh - 44px);
   }
   .PopupContainer .PopupContent {
     flex: 1 1 auto;
