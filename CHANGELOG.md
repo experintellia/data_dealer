@@ -3,6 +3,47 @@
 What changed for players in each release. For the full technical history, see
 `git log`.
 
+## [0.6.0] - 2026-12-17
+
+### Changed
+
+- Clients now pay according to your database and karma, as their popup
+  already showed. A full database pays more, low karma pays less.
+- Buying slots costs the price shown on the card, which is cheaper than
+  before for some projects. Buying a contact or project no longer adds a free
+  batch of profiles. Both now match the original game.
+- Buying slots no longer gives 1 XP, as in the original game.
+- Collected profiles can no longer exceed the population of your cities.
+- While energy is full, the timer to the next point waits. After you spend
+  energy, the first point now takes the full interval to come back.
+- The leaderboard keeps the right order even when players' clocks differ.
+- The game is about 200 KB smaller, and the updates it sends to the chat are
+  much smaller in a late game. Update the app on all your devices.
+
+### Fixed
+
+- Two quick actions in a row no longer lose costs, energy or rewards, and the
+  same card can no longer be charged twice.
+- Upgrading data points now pays out, and upgrades that unlock new data
+  points actually deliver them.
+- Playing on two devices with the same account no longer rolls your game
+  back when updates arrive late, twice or out of order. If you did play on
+  both at once, a short warning now says so.
+- Mission rewards now level you up, and "new items unlocked" messages now
+  appear.
+- Swipes now scroll the Missions and Leaderboard tabs and popup content on
+  phones, and map zoom and flick-panning animate smoothly again.
+- Popups now fit a phone held sideways: the close and action buttons were off
+  screen.
+- Opening one popup over another no longer leaves the old one stuck on
+  screen, and the map no longer keeps panning after the window loses focus.
+- The "New!" ribbon on data points now goes away once you have seen them.
+- Cables and timers are sharp on high-resolution screens.
+- The game no longer uses CPU and battery while idle.
+- Smaller fixes: a perp that followed the mouse after a quick click, the
+  energy countdown on hover, the "goal complete" effect replaying, and missing
+  "not enough cash" and "no energy" hints.
+
 ## [0.5.0] - 2026-10-14
 
 ### Added
