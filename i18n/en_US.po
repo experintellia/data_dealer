@@ -623,7 +623,7 @@ msgstr "New Project!"
 #: scripts/type_settings.js:909
 #, python-format
 msgid "ntext_project click on %s"
-msgstr "New bogus company available! To buy, click on: %s"
+msgstr "New venture available! To start it, click on: %s"
 
 #: scripts/type_settings.js:910
 msgid "project Invest"

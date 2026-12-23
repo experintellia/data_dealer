@@ -639,9 +639,7 @@ msgstr "Neues Projekt!"
 #: scripts/type_settings.js:909
 #, python-format
 msgid "ntext_project click on %s"
-msgstr ""
-"Neue Scheinfirma! Klick auf %s und check sie dir, damit du neue Projekte "
-"starten kannst!"
+msgstr "Neues Projekt! Klick auf %s und leg gleich los!"
 
 #: scripts/type_settings.js:910
 msgid "project Invest"
