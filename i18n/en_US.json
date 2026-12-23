@@ -23,7 +23,7 @@
   ],
   "lostsocket sorry, bla bla will retry or refresh": [
     null,
-    "Ooops, unfortunately Data Dealer has lost its connection to the server. Please try to reconnect again after a few seconds. If that fails: Is your computer's internet connection steady and fast enough? More details can be found here: <a href=\"https://datadealer.com/beta#connection\" class=\"mln\">FAQ</a>."
+    "Oops, unfortunately Data Dealer has lost its connection to the server. Please try to reconnect again after a few seconds. If that fails: Is your computer's internet connection steady and fast enough? More details can be found here: <a href=\"https://datadealer.com/beta#connection\" class=\"mln\">FAQ</a>."
   ],
   "user description": [
     null,
@@ -311,7 +311,7 @@
   ],
   "New Teammember!": [
     null,
-    "New Teammember!"
+    "New Team Member!"
   ],
   "ntext_teammember teammember is now available in projects: %s": [
     null,
@@ -495,7 +495,7 @@
   ],
   "ad_tab text": [
     null,
-    "<div class=\"TabSubTitle\">Advertising is everything!</div>Plaster events with your logo or buy yourself a celeb. And don’t forget to make use of online and viral marketing alongside classic ad campaigns.Just be careful: ad campaigns require constant funding."
+    "<div class=\"TabSubTitle\">Advertising is everything!</div>Plaster events with your logo or buy yourself a celeb. And don’t forget to make use of online and viral marketing alongside classic ad campaigns. Just be careful: ad campaigns require constant funding."
   ],
   "server_tab text": [
     null,
@@ -775,7 +775,7 @@
   ],
   "mission_done text": [
     null,
-    "Misson accomplished, well done! You deserve a small reward."
+    "Mission accomplished, well done! You deserve a small reward."
   ],
   "mission_done button": [
     null,
@@ -863,7 +863,7 @@
   ],
   "user Email-Adresse:": [
     null,
-    "Email-Address:"
+    "Email address:"
   ],
   "user Angemeldet am:": [
     null,
@@ -943,7 +943,7 @@
   ],
   "Please choose a Nickname under which you will be know to other Data Dealers": [
     null,
-    "Please choose a Nickname under which you will be know to other Data Dealers"
+    "Please choose a Nickname under which you will be known to other Data Dealers"
   ],
   "income": [
     null,
