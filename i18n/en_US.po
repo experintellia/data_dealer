@@ -931,7 +931,7 @@ msgstr "OK, sounds good!"
 
 #: views/popup_mission_complete.html:4
 msgid "mission_done text"
-msgstr "Misson accomplished, well done! You deserve a small reward."
+msgstr "Mission accomplished, well done! You deserve a small reward."
 
 #: views/popup_mission_complete.html:37
 msgid "mission_done button"
