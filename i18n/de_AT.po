@@ -402,7 +402,7 @@ msgstr "Neues Powerup!"
 #: scripts/type_settings.js:409
 #, python-format
 msgid "ntext_upgrade Upgrade is now available in projects: %s"
-msgstr "Hey. Neue Ausbaumöglichkeit verfügbar! Zum kaufen klick auf: %s"
+msgstr "Hey. Neue Ausbaumöglichkeit verfügbar! Zum Kaufen klick auf: %s"
 
 #: scripts/type_settings.js:451
 #, python-format
@@ -417,13 +417,13 @@ msgstr "Neue Werbung!"
 #: scripts/type_settings.js:453
 #, python-format
 msgid "ntext_ad Ad is now available in projects: %s"
-msgstr "Hey. Neue Werbung verfügbar! Zum kaufen klick auf: %s"
+msgstr "Hey. Neue Werbung verfügbar! Zum Kaufen klick auf: %s"
 
 # !!!
 #: scripts/type_settings.js:454
 #, python-format
 msgid "ntext_server Ad is now available in projects: %s"
-msgstr "Hey. Neuer Server verfügbar! Zum kaufen klick auf: %s"
+msgstr "Hey. Neuer Server verfügbar! Zum Kaufen klick auf: %s"
 
 #: scripts/type_settings.js:488
 #, python-format
@@ -438,7 +438,7 @@ msgstr "Neues Team-Mitglied!"
 #: scripts/type_settings.js:490
 #, python-format
 msgid "ntext_teammember teammember is now available in projects: %s"
-msgstr "Hey. Erweitere dein Team! Zum anheuern klick auf: %s"
+msgstr "Hey. Erweitere dein Team! Zum Anheuern klick auf: %s"
 
 #: scripts/type_settings.js:535
 #, python-format
@@ -453,7 +453,7 @@ msgstr "Neuer Agent!"
 #: scripts/type_settings.js:537
 #, python-format
 msgid "ntext_agent click on %s"
-msgstr "Neuer Agent gefunden. Klick auf %s zum anwerben. Es geht voran!"
+msgstr "Neuer Agent gefunden. Klick auf %s zum Anwerben. Es geht voran!"
 
 #: scripts/type_settings.js:538
 msgid "agent buy_button"
@@ -485,7 +485,7 @@ msgstr "Neuer Kontakt!"
 #: scripts/type_settings.js:585
 #, python-format
 msgid "ntext_contact click on %s"
-msgstr "Ein Agent hat einen neuen Kontakt. Klick auf %s zum anwerben."
+msgstr "Ein Agent hat einen neuen Kontakt. Klick auf %s zum Anwerben."
 
 #: scripts/type_settings.js:586
 msgid "contact Make a Deal"
@@ -508,7 +508,7 @@ msgstr "Neuer Vertreter!"
 #: scripts/type_settings.js:631
 #, python-format
 msgid "ntext_pusher click on %s"
-msgstr "Neuer Vertreter! Klick auf %s zum anwerben. Weiter so!"
+msgstr "Neuer Vertreter! Klick auf %s zum Anwerben. Weiter so!"
 
 #: scripts/type_settings.js:632
 #, python-format
@@ -614,7 +614,7 @@ msgstr "Neu!"
 #, python-format
 msgid "ntext_token click on upgrade in the database to get %s"
 msgstr ""
-"Neue Datenbank-Erweiterung %s! Zum kaufen schau in die Datenbank und klick "
+"Neue Datenbank-Erweiterung %s! Zum Kaufen schau in die Datenbank und klick "
 "auf <span class=\"highlight\">Ausbauen</span>."
 
 #: scripts/type_settings.js:817
@@ -640,7 +640,7 @@ msgstr "Neues Projekt!"
 #, python-format
 msgid "ntext_project click on %s"
 msgstr ""
-"Neue Scheinfirma Klick auf %s und check sie dir, damit du neue Projekte "
+"Neue Scheinfirma! Klick auf %s und check sie dir, damit du neue Projekte "
 "starten kannst!"
 
 #: scripts/type_settings.js:910
@@ -704,7 +704,7 @@ msgstr "Alle Slots belegt?"
 msgid "upgrade_slotbuy description"
 msgstr ""
 "Füge neue Slots hinzu, damit du weitere Upgrades kaufen kannst. Wähle aus, "
-"wieviele Slots du kaufen willst."
+"wie viele Slots du kaufen willst."
 
 #: scripts/type_settings.js:924
 msgid "upgrade_slotbuy buttontext"
@@ -734,7 +734,7 @@ msgstr "Alle Slots belegt?"
 msgid "ad_slotbuy description"
 msgstr ""
 "Füge neue Slots hinzu, damit du weitere Werbemöglichkeiten kaufen kannst. "
-"Wähle aus, wieviele Slots du kaufen willst."
+"Wähle aus, wie viele Slots du kaufen willst."
 
 #: scripts/type_settings.js:933
 msgid "ad_slotbuy buttontext"
@@ -764,7 +764,7 @@ msgstr "Alle Slots belegt?"
 msgid "server_slotbuy description"
 msgstr ""
 "Füge neue Slots hinzu, damit du weitere Server kaufen kannst. Wähle aus, "
-"wieviele Slots du kaufen willst."
+"wie viele Slots du kaufen willst."
 
 #: scripts/type_settings.js:942
 msgid "server_slotbuy buttontext"
@@ -794,7 +794,7 @@ msgstr "Dein Büro ist voll?"
 msgid "teammember_slotbuy description"
 msgstr ""
 "Kauf dir neue Schreibtische, damit du weitere Team-Mitglieder anheuern "
-"kannst. Wähle aus, wieviele Schreibtische du kaufen willst."
+"kannst. Wähle aus, wie viele Schreibtische du kaufen willst."
 
 #: scripts/type_settings.js:951
 msgid "teammember_slotbuy buttontext"
@@ -1049,7 +1049,7 @@ msgstr "Dein Account"
 
 #: views/popup_user_data.html:32
 msgid "user Folgende Daten haben wir ueber dich gesammelt:"
-msgstr "Folgende Daten haben wir ueber dich gesammelt:"
+msgstr "Folgende Daten haben wir über dich gesammelt:"
 
 #: views/popup_user_data.html:34
 msgid "user Email-Adresse:"
@@ -1213,7 +1213,7 @@ msgstr "Das Importieren von Spielständen wird hier nicht unterstützt."
 
 #: scripts/components/popups/LevelUpNotification.tsx scripts/components/popups/TutorialNotification.tsx
 msgid "tap anywhere to continue"
-msgstr "Überall antippen um fortzufahren"
+msgstr "Überall antippen, um fortzufahren"
 
 #~ msgid "user is %s%% better than other Data Dealers"
 #~ msgstr "Du hast besser gezockt als %s%% aller anderen Data Dealer!"

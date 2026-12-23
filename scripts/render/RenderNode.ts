@@ -601,7 +601,7 @@ export class RenderNode {
     this.jdomelem.off(event);
   }
 
-  // TODO: wrap dragevents and add to seperate mousedown touchstart handler
+  // TODO: wrap dragevents and add to separate mousedown touchstart handler
   setDraggable(bit: boolean): void {
     if (bit) {
       this.draggable = true;

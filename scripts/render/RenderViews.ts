@@ -925,7 +925,7 @@ export class RenderStage extends RenderNode {
       this.userAbsPos = { x: pageX - offset.left, y: pageY - offset.top };
     });
     this.on('mousedown touchstart', (e) => {
-      // FIX for FF accidential selection getting stuck
+      // FIX for FF accidental selection getting stuck
       document.getSelection()?.removeAllRanges();
       const pageX = (e as ViewDomEvent).pageX ?? 0;
       const pageY = (e as ViewDomEvent).pageY ?? 0;

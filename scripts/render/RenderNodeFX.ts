@@ -475,7 +475,7 @@ export function applyRenderNodeFX(deps: RenderNodeFXDeps): void {
     this.FXSimple({ scaleX: 1.5, scaleY: 1.5, opacity: 0 }, 250, 'easeOut', () => {
       if (cb) cb();
     });
-    // make shure it really gets removed (callbacks seem to be unstable)
+    // make sure it really gets removed (callbacks seem to be unstable)
     window.setTimeout(() => {
       this.remove();
     }, 350);

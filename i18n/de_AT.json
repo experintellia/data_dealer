@@ -287,7 +287,7 @@
   ],
   "ntext_upgrade Upgrade is now available in projects: %s": [
     null,
-    "Hey. Neue Ausbaumöglichkeit verfügbar! Zum kaufen klick auf: %s"
+    "Hey. Neue Ausbaumöglichkeit verfügbar! Zum Kaufen klick auf: %s"
   ],
   "goal_ad %s in project %s": [
     null,
@@ -299,11 +299,11 @@
   ],
   "ntext_ad Ad is now available in projects: %s": [
     null,
-    "Hey. Neue Werbung verfügbar! Zum kaufen klick auf: %s"
+    "Hey. Neue Werbung verfügbar! Zum Kaufen klick auf: %s"
   ],
   "ntext_server Ad is now available in projects: %s": [
     null,
-    "Hey. Neuer Server verfügbar! Zum kaufen klick auf: %s"
+    "Hey. Neuer Server verfügbar! Zum Kaufen klick auf: %s"
   ],
   "goal_teammember %s in project %s": [
     null,
@@ -315,7 +315,7 @@
   ],
   "ntext_teammember teammember is now available in projects: %s": [
     null,
-    "Hey. Erweitere dein Team! Zum anheuern klick auf: %s"
+    "Hey. Erweitere dein Team! Zum Anheuern klick auf: %s"
   ],
   "goal_agent %s": [
     null,
@@ -327,7 +327,7 @@
   ],
   "ntext_agent click on %s": [
     null,
-    "Neuer Agent gefunden. Klick auf %s zum anwerben. Es geht voran!"
+    "Neuer Agent gefunden. Klick auf %s zum Anwerben. Es geht voran!"
   ],
   "agent buy_button": [
     null,
@@ -355,7 +355,7 @@
   ],
   "ntext_contact click on %s": [
     null,
-    "Ein Agent hat einen neuen Kontakt. Klick auf %s zum anwerben."
+    "Ein Agent hat einen neuen Kontakt. Klick auf %s zum Anwerben."
   ],
   "contact Make a Deal": [
     null,
@@ -375,7 +375,7 @@
   ],
   "ntext_pusher click on %s": [
     null,
-    "Neuer Vertreter! Klick auf %s zum anwerben. Weiter so!"
+    "Neuer Vertreter! Klick auf %s zum Anwerben. Weiter so!"
   ],
   "pusher_buy Knows %s clients": [
     null,
@@ -459,7 +459,7 @@
   ],
   "ntext_token click on upgrade in the database to get %s": [
     null,
-    "Neue Datenbank-Erweiterung %s! Zum kaufen schau in die Datenbank und klick auf <span class=\"highlight\">Ausbauen</span>."
+    "Neue Datenbank-Erweiterung %s! Zum Kaufen schau in die Datenbank und klick auf <span class=\"highlight\">Ausbauen</span>."
   ],
   "token buy_button": [
     null,
@@ -479,7 +479,7 @@
   ],
   "ntext_project click on %s": [
     null,
-    "Neue Scheinfirma Klick auf %s und check sie dir, damit du neue Projekte starten kannst!"
+    "Neue Scheinfirma! Klick auf %s und check sie dir, damit du neue Projekte starten kannst!"
   ],
   "project Invest": [
     null,
@@ -527,7 +527,7 @@
   ],
   "upgrade_slotbuy description": [
     null,
-    "Füge neue Slots hinzu, damit du weitere Upgrades kaufen kannst. Wähle aus, wieviele Slots du kaufen willst."
+    "Füge neue Slots hinzu, damit du weitere Upgrades kaufen kannst. Wähle aus, wie viele Slots du kaufen willst."
   ],
   "upgrade_slotbuy buttontext": [
     null,
@@ -555,7 +555,7 @@
   ],
   "ad_slotbuy description": [
     null,
-    "Füge neue Slots hinzu, damit du weitere Werbemöglichkeiten kaufen kannst. Wähle aus, wieviele Slots du kaufen willst."
+    "Füge neue Slots hinzu, damit du weitere Werbemöglichkeiten kaufen kannst. Wähle aus, wie viele Slots du kaufen willst."
   ],
   "ad_slotbuy buttontext": [
     null,
@@ -583,7 +583,7 @@
   ],
   "server_slotbuy description": [
     null,
-    "Füge neue Slots hinzu, damit du weitere Server kaufen kannst. Wähle aus, wieviele Slots du kaufen willst."
+    "Füge neue Slots hinzu, damit du weitere Server kaufen kannst. Wähle aus, wie viele Slots du kaufen willst."
   ],
   "server_slotbuy buttontext": [
     null,
@@ -611,7 +611,7 @@
   ],
   "teammember_slotbuy description": [
     null,
-    "Kauf dir neue Schreibtische, damit du weitere Team-Mitglieder anheuern kannst. Wähle aus, wieviele Schreibtische du kaufen willst."
+    "Kauf dir neue Schreibtische, damit du weitere Team-Mitglieder anheuern kannst. Wähle aus, wie viele Schreibtische du kaufen willst."
   ],
   "teammember_slotbuy buttontext": [
     null,
@@ -859,7 +859,7 @@
   ],
   "user Folgende Daten haben wir ueber dich gesammelt:": [
     null,
-    "Folgende Daten haben wir ueber dich gesammelt:"
+    "Folgende Daten haben wir über dich gesammelt:"
   ],
   "user Email-Adresse:": [
     null,
@@ -1027,6 +1027,6 @@
   ],
   "tap anywhere to continue": [
     null,
-    "Überall antippen um fortzufahren"
+    "Überall antippen, um fortzufahren"
   ]
 }

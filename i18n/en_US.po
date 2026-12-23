@@ -29,7 +29,7 @@ msgstr "Connection to server is lost"
 #: scripts/Game.js:860 scripts/Game.js:870
 msgid "lostsocket sorry, bla bla will retry or refresh"
 msgstr ""
-"Ooops, unfortunately Data Dealer has lost its connection to the server. "
+"Oops, unfortunately Data Dealer has lost its connection to the server. "
 "Please try to reconnect again after a few seconds. If that fails: Is your "
 "computer's internet connection steady and fast enough? More details can be "
 "found here: <a href=\"https://datadealer.com/beta#connection\" class=\"mln"
@@ -427,7 +427,7 @@ msgstr "Hire %s for %s"
 
 #: scripts/type_settings.js:489
 msgid "New Teammember!"
-msgstr "New Teammember!"
+msgstr "New Team Member!"
 
 #: scripts/type_settings.js:490
 #, python-format
@@ -646,7 +646,7 @@ msgid "ad_tab text"
 msgstr ""
 "<div class=\"TabSubTitle\">Advertising is everything!</div>Plaster events "
 "with your logo or buy yourself a celeb. And don’t forget to make use of "
-"online and viral marketing alongside classic ad campaigns.Just be careful: "
+"online and viral marketing alongside classic ad campaigns. Just be careful: "
 "ad campaigns require constant funding."
 
 #: scripts/type_settings.js:914
@@ -1029,7 +1029,7 @@ msgstr "We've collected the following data about you:"
 
 #: views/popup_user_data.html:34
 msgid "user Email-Adresse:"
-msgstr "Email-Address:"
+msgstr "Email address:"
 
 #: views/popup_user_data.html:38
 msgid "user Angemeldet am:"
@@ -1120,7 +1120,7 @@ msgstr "Setting your Nickname?"
 msgid ""
 "Please choose a Nickname under which you will be know to other Data Dealers"
 msgstr ""
-"Please choose a Nickname under which you will be know to other Data Dealers"
+"Please choose a Nickname under which you will be known to other Data Dealers"
 
 #: views/values.html:31 views/values_details.html:38
 msgid "income"
